@@ -7,6 +7,7 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +29,7 @@ namespace datacoe
         if constexpr (saveable<T>)
         {
             constexpr std::string_view NAME = "datacoe::save()";
+            internal::log_debug(std::format("saving to {}", internal::path_text(path)));
 
             std::string text;
             try
@@ -42,7 +44,8 @@ namespace datacoe
             }
             catch (const std::exception &e)
             {
-                return std::unexpected(internal::with_prefix(NAME, error{error_code::serialization_failure, e.what()}));
+                return std::unexpected(
+                    internal::with_prefix(NAME, internal::make_error(error_code::serialization_failure, e.what())));
             }
 
             if (encrypt)
@@ -54,6 +57,9 @@ namespace datacoe
 
             auto written = internal::write_file(path, text);
             if (!written) return std::unexpected(internal::with_prefix(NAME, written.error()));
+
+            internal::log_info(std::format("saved {} ({} bytes, encrypted {})", internal::path_text(path), text.size(),
+                                           encrypt ? "yes" : "no"));
             return {};
         }
         else
@@ -74,11 +80,14 @@ namespace datacoe
         if constexpr (saveable<T>)
         {
             constexpr std::string_view NAME = "datacoe::load()";
+            internal::log_debug(std::format("loading from {}", internal::path_text(path)));
 
             auto contents = internal::read_file(path);
             if (!contents) return std::unexpected(internal::with_prefix(NAME, contents.error()));
 
-            if (internal::is_encrypted(*contents))
+            const auto bytes = contents->size();
+            const bool encrypted = internal::is_encrypted(*contents);
+            if (encrypted)
             {
                 auto plain = internal::decrypt(*contents);
                 if (!plain) return std::unexpected(internal::with_prefix(NAME, plain.error()));
@@ -92,18 +101,24 @@ namespace datacoe
             }
             catch (const std::exception &e)
             {
-                return std::unexpected(internal::with_prefix(NAME, error{error_code::parse_failure, e.what()}));
+                return std::unexpected(
+                    internal::with_prefix(NAME, internal::make_error(error_code::parse_failure, e.what())));
             }
 
+            T value;
             try
             {
-                return j.get<T>();
+                value = j.get<T>();
             }
             catch (const std::exception &e)
             {
                 return std::unexpected(
-                    internal::with_prefix(NAME, error{error_code::deserialization_failure, e.what()}));
+                    internal::with_prefix(NAME, internal::make_error(error_code::deserialization_failure, e.what())));
             }
+
+            internal::log_info(std::format("loaded {} ({} bytes, encrypted {})", internal::path_text(path), bytes,
+                                           encrypted ? "yes" : "no"));
+            return value;
         }
         else
         {
