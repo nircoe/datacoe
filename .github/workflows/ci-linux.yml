@@ -18,6 +18,7 @@ jobs:
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
         -DCMAKE_BUILD_TYPE=Release
         -DDATACOE_ENABLE_ENCRYPTION=ON
+        -DDATACOE_USE_LOGCOE=ON
     strategy:
       fail-fast: false
       matrix:
@@ -26,7 +27,7 @@ jobs:
           - name: "Linux GCC"
             compiler: gcc
             cmake-generator: 'Ninja'
-            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
+            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDATACOE_USE_LOGCOE=OFF'
 
           # libstdc++'s <expected> is incompatible with Clang, so this job builds with libc++
           - name: "Linux Clang"
@@ -49,7 +50,7 @@ jobs:
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: ccache-${{ runner.os }}-${{ matrix.compiler }}-${{
-          hashFiles('cmake/testcoe.cmake', 'cmake/cryptopp.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
+          hashFiles('cmake/testcoe.cmake', 'cmake/cryptopp.cmake', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
         restore-keys: ccache-${{ runner.os }}-${{ matrix.compiler }}-
 
     - name: Configure CMake
