@@ -259,7 +259,7 @@ All dependencies are automatically handled:
 
 - **[CryptoPP-CMake](https://github.com/abdes/cryptopp-cmake):** Fetched and built by CMake during configuration only if `DATACOE_ENABLE_ENCRYPTION` is ON, via `cmake/cryptopp.cmake` - currently pinned to CRYPTOPP_8_9_0
 - **[nlohmann/json](https://github.com/nlohmann/json):** Fetched by CMake during configuration, via `cmake/json.cmake` - currently pinned to v3.11.3
-- **[testcoe](https://github.com/nircoe/testcoe):** Adds grid visualization and crash reporting to Google Test. Automatically fetched by CMake during configuration only if `DATACOE_BUILD_TESTS` is ON, via `cmake/testcoe.cmake` - currently pinned to v0.2.0. Pulls in Google Test transitively.
+- **[testcoe](https://github.com/nircoe/testcoe):** Adds grid visualization and crash reporting to Google Test. Automatically fetched by CMake during configuration only if `DATACOE_BUILD_TESTS` is ON, via `cmake/testcoe.cmake` - currently pinned to v0.3.0. Pulls in Google Test transitively.
 
 If your project already provides `nlohmann_json` or `cryptopp` (with encryption ON) before datacoe is added, datacoe skips fetching its own copy and uses yours. Fetch yours first.
 
@@ -272,7 +272,7 @@ For example, testcoe:
 FetchContent_Declare(
     testcoe
     GIT_REPOSITORY https://github.com/nircoe/testcoe.git
-    GIT_TAG v0.2.0  # Update to desired version
+    GIT_TAG v0.3.0  # Update to desired version
     GIT_SHALLOW TRUE
 )
 ```
