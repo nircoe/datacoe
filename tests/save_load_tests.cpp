@@ -279,7 +279,9 @@ TEST_F(SaveLoadTests, ErrorMapping)
         const auto path = m_dir / "throwing_ctor.json";
         write_text(path, "{}");
 
+        g_throw_in_ctor = true;
         expect_error(load<throwing_ctor_save>(path), error_code::deserialization_failure);
+        g_throw_in_ctor = false;
     }
 }
 

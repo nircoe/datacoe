@@ -54,9 +54,15 @@ namespace test_utils
         throw std::runtime_error("throwing_save from_json");
     }
 
+    // A constructor that always throws fails the MSVC build with unreachable code (C4702) inside nlohmann
+    inline bool g_throw_in_ctor = false;
+
     struct throwing_ctor_save
     {
-        throwing_ctor_save() { throw std::runtime_error("throwing_ctor_save constructor"); }
+        throwing_ctor_save()
+        {
+            if (g_throw_in_ctor) throw std::runtime_error("throwing_ctor_save constructor");
+        }
     };
 
     inline void to_json(nlohmann::json &, const throwing_ctor_save &) { }
