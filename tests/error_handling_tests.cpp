@@ -1,5 +1,4 @@
 #include <datacoe/save_load.hpp>
-#include <datacoe/utils/error.hpp>
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>

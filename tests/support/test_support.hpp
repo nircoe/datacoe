@@ -54,6 +54,15 @@ namespace test_utils
         throw std::runtime_error("throwing_save from_json");
     }
 
+    struct throwing_ctor_save
+    {
+        throwing_ctor_save() { throw std::runtime_error("throwing_ctor_save constructor"); }
+    };
+
+    inline void to_json(nlohmann::json &, const throwing_ctor_save &) { }
+
+    inline void from_json(const nlohmann::json &, throwing_ctor_save &) { }
+
     // No to_json/from_json on purpose, for the negative concept checks
     struct plain_struct
     {

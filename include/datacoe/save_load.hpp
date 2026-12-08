@@ -9,6 +9,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -110,10 +111,10 @@ namespace datacoe
                     internal::make_error(error_code::parse_failure, std::format("{}: {}", NAME, e.what())));
             }
 
-            T value;
+            std::optional<T> value;
             try
             {
-                value = j.get<T>();
+                value.emplace(j.get<T>());
             }
             catch (const std::exception &e)
             {
@@ -123,7 +124,7 @@ namespace datacoe
 
             logcoe::info(std::format("{}: loaded {} ({} bytes, encrypted {})", NAME, internal::path_text(path), bytes,
                                      encrypted ? "yes" : "no"));
-            return value;
+            return std::move(*value);
         }
         else
         {

@@ -273,6 +273,14 @@ TEST_F(SaveLoadTests, ErrorMapping)
 
     // Test 10: loading a directory
     expect_error(load<player_save>(m_dir.path()), error_code::file_read_failure);
+
+    // Test 11: the default constructor throws on a valid file
+    {
+        const auto path = m_dir / "throwing_ctor.json";
+        write_text(path, "{}");
+
+        expect_error(load<throwing_ctor_save>(path), error_code::deserialization_failure);
+    }
 }
 
 //==============================================================================

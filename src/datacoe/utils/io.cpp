@@ -73,13 +73,30 @@ namespace datacoe
 
                 return file;
             }
+
+            void remove_temp(const std::filesystem::path &tmp, std::string_view method)
+            {
+                std::error_code ec;
+                std::filesystem::remove(tmp, ec);
+                if (ec)
+                    logcoe::warning(
+                        std::format("{}: could not remove temp file {}: {}", method, path_text(tmp), ec.message()));
+            }
         } // namespace
 
-        // path.string() can throw on MSVC, u8string() can't
+        // u8string() can throw on MSVC for a path with broken UTF-16, and save and load log the path
+        // outside of any try
         std::string path_text(const std::filesystem::path &path)
         {
-            const auto text = path.u8string();
-            return std::string(text.begin(), text.end());
+            try
+            {
+                const auto text = path.u8string();
+                return std::string(text.begin(), text.end());
+            }
+            catch (const std::exception &)
+            {
+                return "<unprintable>";
+            }
         }
 
         bool is_encrypted(std::string_view contents)
@@ -235,27 +252,20 @@ namespace datacoe
                 file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
                 file.close();
 
-                std::error_code ec;
                 if (file.fail())
                 {
-                    std::filesystem::remove(tmp, ec);
-                    if (ec)
-                        logcoe::warning(
-                            std::format("{}: could not remove temp file {}: {}", method, path_text(tmp), ec.message()));
+                    remove_temp(tmp, method);
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not write file: {}", method, path_text(tmp))));
                 }
 
                 logcoe::debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
+                std::error_code ec;
                 std::filesystem::rename(tmp, path, ec);
                 if (ec)
                 {
-                    std::error_code remove_ec;
-                    std::filesystem::remove(tmp, remove_ec);
-                    if (remove_ec)
-                        logcoe::warning(std::format("{}: could not remove temp file {}: {}", method, path_text(tmp),
-                                                    remove_ec.message()));
+                    remove_temp(tmp, method);
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not replace {}: {}", method, path_text(path), ec.message())));
