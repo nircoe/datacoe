@@ -44,6 +44,7 @@ The library covers:
 - Basic error handling for file operations
 - JSON-based serialization and deserialization
 - Optional AES encryption, off by default (see [Encryption](#encryption))
+- Optional logging with logcoe, off by default (see [Logging](#logging))
 - Test suite covering:
   - Saveable concept and the I/O layer
   - Save/load round trips
@@ -125,6 +126,21 @@ Plain saves work the same either way. When using datacoe through FetchContent, s
 ```cmake
 set(DATACOE_ENABLE_ENCRYPTION ON)
 ```
+
+### Logging
+
+Logging is off by default.
+`DATACOE_USE_LOGCOE` turns it on, and [logcoe](https://github.com/nircoe/logcoe) is downloaded and linked only then.
+When using datacoe through FetchContent, set the option before `FetchContent_MakeAvailable(datacoe)`:
+
+```cmake
+set(DATACOE_USE_LOGCOE ON)
+```
+
+- Your game calls `logcoe::initialize()`, datacoe never does. Until then nothing is logged.
+- A missing save file is logged at debug level (it can be just a first launch), other errors at error level.
+- If your game uses logcoe itself, turn the option ON. With it OFF, datacoe's no-op stubs clash with
+  `<logcoe.hpp>` and the build fails.
 
 ### Integration Steps
 
@@ -259,13 +275,17 @@ All dependencies are automatically handled:
 
 - **[CryptoPP-CMake](https://github.com/abdes/cryptopp-cmake):** Fetched and built by CMake during configuration only if `DATACOE_ENABLE_ENCRYPTION` is ON, via `cmake/cryptopp.cmake` - currently pinned to CRYPTOPP_8_9_0
 - **[nlohmann/json](https://github.com/nlohmann/json):** Fetched by CMake during configuration, via `cmake/json.cmake` - currently pinned to v3.11.3
+- **[logcoe](https://github.com/nircoe/logcoe):** Fetched by CMake during configuration only if `DATACOE_USE_LOGCOE`
+  is ON, via `cmake/logcoe.cmake`, currently pinned to v0.1.1
 - **[testcoe](https://github.com/nircoe/testcoe):** Adds grid visualization and crash reporting to Google Test. Automatically fetched by CMake during configuration only if `DATACOE_BUILD_TESTS` is ON, via `cmake/testcoe.cmake` - currently pinned to v0.3.0. Pulls in Google Test transitively.
 
-If your project already provides `nlohmann_json` or `cryptopp` (with encryption ON) before datacoe is added, datacoe skips fetching its own copy and uses yours. Fetch yours first.
+If your project already provides `nlohmann_json`, `cryptopp` (with encryption ON) or `logcoe` (with logging ON) before
+datacoe is added, datacoe skips fetching its own copy and uses yours. Fetch yours first.
 
 ### Updating Dependencies (optional)
 
-To update a dependency, bump the `GIT_TAG` in `cmake/cryptopp.cmake`, `cmake/json.cmake` or `cmake/testcoe.cmake`.
+To update a dependency, bump the `GIT_TAG` in `cmake/cryptopp.cmake`, `cmake/json.cmake`,
+`cmake/logcoe.cmake` or `cmake/testcoe.cmake`.
 For example, testcoe:
 
 ```cmake
@@ -367,7 +387,9 @@ CI builds and tests the project with the following configurations:
 
 Each configuration compiles the project with `DATACOE_ENABLE_ENCRYPTION=ON`
 and runs the full test suite to verify compatibility and functionality.
-The OFF build is not in CI. The Linux workflow also runs a clang-format check job.
+The encryption OFF build is not in CI.
+All configurations build with `DATACOE_USE_LOGCOE=ON`, except Linux GCC which builds with it OFF.
+The Linux workflow also runs a clang-format check job.
 
 ### For [Contributors](#contributing)
 
@@ -447,6 +469,7 @@ To contribute:
 - Test suite with Google Test
 - Automated dependency management
 - Optional encryption (ability to disable encryption if not needed)
+- Optional logging with logcoe
 
 ### Planned Improvements
 - Secure encryption key management (replacing fixed keys with secure storage and derivation)
