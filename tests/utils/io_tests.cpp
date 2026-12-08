@@ -6,10 +6,17 @@
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 using namespace datacoe;
 using namespace test_utils;
+
+namespace
+{
+    constexpr std::string_view SAVE = "datacoe::save()";
+    constexpr std::string_view LOAD = "datacoe::load()";
+} // namespace
 
 //==============================================================================
 //                   IoTests - internal I/O layer tests
@@ -49,7 +56,7 @@ TEST_F(IoTests, IsEncryptedOnEncryptOutput)
 
     // Test 1: output of encrypt()
     {
-        const auto encrypted = internal::encrypt("{}");
+        const auto encrypted = internal::encrypt("{}", SAVE);
         ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
         EXPECT_TRUE(internal::is_encrypted(*encrypted));
     }
@@ -76,11 +83,11 @@ TEST_F(IoTests, EncryptDecrypt)
 
         for (const auto &text : texts)
         {
-            const auto encrypted = internal::encrypt(text);
+            const auto encrypted = internal::encrypt(text, SAVE);
             ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
             EXPECT_TRUE(encrypted->starts_with(ENCRYPTED_PREFIX));
 
-            const auto decrypted = internal::decrypt(*encrypted);
+            const auto decrypted = internal::decrypt(*encrypted, LOAD);
             ASSERT_TRUE(decrypted.has_value()) << decrypted.error().message;
             EXPECT_EQ(*decrypted, text);
         }
@@ -88,8 +95,8 @@ TEST_F(IoTests, EncryptDecrypt)
 
     // Test 2: random IV, same plaintext gives different output
     {
-        const auto first = internal::encrypt("same text");
-        const auto second = internal::encrypt("same text");
+        const auto first = internal::encrypt("same text", SAVE);
+        const auto second = internal::encrypt("same text", SAVE);
         ASSERT_TRUE(first.has_value()) << first.error().message;
         ASSERT_TRUE(second.has_value()) << second.error().message;
 
@@ -97,19 +104,19 @@ TEST_F(IoTests, EncryptDecrypt)
     }
 
     // Test 3: no prefix
-    expect_error(internal::decrypt("not encrypted at all"), error_code::decryption_failure);
+    expect_error(internal::decrypt("not encrypted at all", LOAD), error_code::decryption_failure);
 
     // Test 4: prefix plus garbage
-    expect_error(internal::decrypt("DATACOE_ENCRYPTED!!! garbage !!!"), error_code::decryption_failure);
+    expect_error(internal::decrypt("DATACOE_ENCRYPTED!!! garbage !!!", LOAD), error_code::decryption_failure);
 
     // Test 5: valid base64 but shorter than one block ("abcdefgh")
-    expect_error(internal::decrypt("DATACOE_ENCRYPTEDYWJjZGVmZ2g="), error_code::decryption_failure);
+    expect_error(internal::decrypt("DATACOE_ENCRYPTEDYWJjZGVmZ2g=", LOAD), error_code::decryption_failure);
 
     // Test 6: valid base64 of exactly one block, no ciphertext left ("0123456789abcdef")
-    expect_error(internal::decrypt("DATACOE_ENCRYPTEDMDEyMzQ1Njc4OWFiY2RlZg=="), error_code::decryption_failure);
+    expect_error(internal::decrypt("DATACOE_ENCRYPTEDMDEyMzQ1Njc4OWFiY2RlZg==", LOAD), error_code::decryption_failure);
 
     // Test 7: valid base64 of 40 bytes, the ciphertext part is not a multiple of the block size
-    expect_error(internal::decrypt("DATACOE_ENCRYPTEDeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA=="),
+    expect_error(internal::decrypt("DATACOE_ENCRYPTEDeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA==", LOAD),
                  error_code::decryption_failure);
 }
 
@@ -118,7 +125,7 @@ TEST_F(IoTests, GoldenOldSave)
     if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
 
     // Test 1: a save from the first datacoe format still decrypts
-    const auto decrypted = internal::decrypt(GOLDEN_ENCRYPTED_SAVE);
+    const auto decrypted = internal::decrypt(GOLDEN_ENCRYPTED_SAVE, LOAD);
     ASSERT_TRUE(decrypted.has_value()) << decrypted.error().message;
     EXPECT_EQ(*decrypted, GOLDEN_PLAIN_JSON);
 }
@@ -138,7 +145,7 @@ TEST_F(IoTests, ReadFile)
         const auto path = m_dir / "binary.dat";
         write_text(path, bytes);
 
-        const auto result = internal::read_file(path);
+        const auto result = internal::read_file(path, LOAD);
         ASSERT_TRUE(result.has_value()) << result.error().message;
         EXPECT_EQ(*result, bytes);
     }
@@ -148,19 +155,19 @@ TEST_F(IoTests, ReadFile)
         const auto path = m_dir / "empty.dat";
         write_text(path, "");
 
-        const auto result = internal::read_file(path);
+        const auto result = internal::read_file(path, LOAD);
         ASSERT_TRUE(result.has_value()) << result.error().message;
         EXPECT_TRUE(result->empty());
     }
 
     // Test 3: nonexistent file
-    expect_error(internal::read_file(m_dir / "missing.dat"), error_code::file_not_found);
+    expect_error(internal::read_file(m_dir / "missing.dat", LOAD), error_code::file_not_found);
 
     // Test 4: directory
-    expect_error(internal::read_file(m_dir.path()), error_code::file_read_failure);
+    expect_error(internal::read_file(m_dir.path(), LOAD), error_code::file_read_failure);
 
     // Test 5: empty path
-    expect_error(internal::read_file(std::filesystem::path()), error_code::invalid_argument);
+    expect_error(internal::read_file(std::filesystem::path(), LOAD), error_code::invalid_argument);
 }
 
 //==============================================================================
@@ -174,7 +181,7 @@ TEST_F(IoTests, WriteFile)
         const auto path = m_dir / "save.json";
         const std::string contents = "first\r\n\xff";
 
-        const auto result = internal::write_file(path, contents);
+        const auto result = internal::write_file(path, contents, SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), contents);
@@ -186,7 +193,7 @@ TEST_F(IoTests, WriteFile)
         const auto path = m_dir / "overwrite.json";
         write_text(path, "a much longer old content");
 
-        const auto result = internal::write_file(path, "new");
+        const auto result = internal::write_file(path, "new", SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), "new");
@@ -197,7 +204,7 @@ TEST_F(IoTests, WriteFile)
     {
         const auto path = m_dir / "empty.json";
 
-        const auto result = internal::write_file(path, "");
+        const auto result = internal::write_file(path, "", SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_TRUE(std::filesystem::exists(path));
@@ -205,17 +212,17 @@ TEST_F(IoTests, WriteFile)
     }
 
     // Test 4: empty path
-    expect_error(internal::write_file(std::filesystem::path(), "data"), error_code::invalid_argument);
+    expect_error(internal::write_file(std::filesystem::path(), "data", SAVE), error_code::invalid_argument);
 
     // Test 5: path without a file name
-    expect_error(internal::write_file(m_dir.path() / ".", "data"), error_code::invalid_argument);
-    expect_error(internal::write_file(m_dir.path() / "..", "data"), error_code::invalid_argument);
+    expect_error(internal::write_file(m_dir.path() / ".", "data", SAVE), error_code::invalid_argument);
+    expect_error(internal::write_file(m_dir.path() / "..", "data", SAVE), error_code::invalid_argument);
 
     // Test 6: nonexistent directory, nothing gets created
     {
         const auto path = m_dir / "missing_dir" / "save.json";
 
-        expect_error(internal::write_file(path, "data"), error_code::file_write_failure);
+        expect_error(internal::write_file(path, "data", SAVE), error_code::file_write_failure);
         EXPECT_FALSE(std::filesystem::exists(m_dir / "missing_dir"));
     }
 
@@ -224,7 +231,7 @@ TEST_F(IoTests, WriteFile)
         const auto path = m_dir / "stale.json";
         write_text(tmp_path(path), "garbage from a crash");
 
-        const auto result = internal::write_file(path, "fresh");
+        const auto result = internal::write_file(path, "fresh", SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), "fresh");
@@ -239,15 +246,15 @@ TEST_F(IoTests, WriteFileFailureKeepsExistingSave)
     // Test 1: temp path is a directory, the write fails and the original stays
     {
         const auto path = m_dir / "blocked_tmp.json";
-        const auto result = internal::write_file(path, "original");
+        const auto result = internal::write_file(path, "original", SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         std::filesystem::create_directory(tmp_path(path), ec);
         ASSERT_FALSE(ec) << ec.message();
 
-        expect_error(internal::write_file(path, "new"), error_code::file_write_failure);
+        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
 
-        const auto contents = internal::read_file(path);
+        const auto contents = internal::read_file(path, LOAD);
         ASSERT_TRUE(contents.has_value()) << contents.error().message;
         EXPECT_EQ(*contents, "original");
         EXPECT_TRUE(std::filesystem::is_directory(tmp_path(path)));
@@ -259,7 +266,7 @@ TEST_F(IoTests, WriteFileFailureKeepsExistingSave)
         std::filesystem::create_directory(path, ec);
         ASSERT_FALSE(ec) << ec.message();
 
-        expect_error(internal::write_file(path, "new"), error_code::file_write_failure);
+        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
 
         EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
         EXPECT_TRUE(std::filesystem::is_directory(path));

@@ -1,4 +1,5 @@
 add_library(datacoe
+    datacoe/utils/error.cpp
     datacoe/utils/io.cpp
 )
 

@@ -12,11 +12,16 @@ namespace datacoe
 {
     namespace internal
     {
+        [[nodiscard]] std::string path_text(const std::filesystem::path &path);
+
         [[nodiscard]] bool is_encrypted(std::string_view contents);
-        [[nodiscard]] std::expected<std::string, error> encrypt(const std::string &plaintext);
-        [[nodiscard]] std::expected<std::string, error> decrypt(const std::string &file_contents);
-        [[nodiscard]] std::expected<std::string, error> read_file(const std::filesystem::path &path);
+        [[nodiscard]] std::expected<std::string, error> encrypt(const std::string &plaintext, std::string_view method);
+        [[nodiscard]] std::expected<std::string, error> decrypt(const std::string &file_contents,
+                                                                std::string_view method);
+        [[nodiscard]] std::expected<std::string, error> read_file(const std::filesystem::path &path,
+                                                                  std::string_view method);
         [[nodiscard]] std::expected<void, error> write_file(const std::filesystem::path &path,
-                                                            const std::string &contents);
+                                                            const std::string &contents,
+                                                            std::string_view method);
     } // namespace internal
 } // namespace datacoe

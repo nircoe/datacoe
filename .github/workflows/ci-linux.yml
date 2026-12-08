@@ -10,7 +10,7 @@ on:
 jobs:
   build-and-test:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     if: github.event.pull_request.draft == false || github.event_name == 'push'
     env:
       COMMON_CMAKE_FLAGS: >-
@@ -18,6 +18,7 @@ jobs:
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
         -DCMAKE_BUILD_TYPE=Release
         -DDATACOE_ENABLE_ENCRYPTION=ON
+        -DDATACOE_USE_LOGCOE=ON
     strategy:
       fail-fast: false
       matrix:
@@ -26,13 +27,13 @@ jobs:
           - name: "Linux GCC"
             compiler: gcc
             cmake-generator: 'Ninja'
-            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'
+            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDATACOE_USE_LOGCOE=OFF'
 
           # libstdc++'s <expected> is incompatible with Clang, so this job builds with libc++
           - name: "Linux Clang"
             compiler: clang
             cmake-generator: 'Ninja'
-            cmake-options: '-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_EXE_LINKER_FLAGS=-stdlib=libc++'
+            cmake-options: '-DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22 -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_EXE_LINKER_FLAGS=-stdlib=libc++'
 
     steps:
     - name: Checkout repository
@@ -42,14 +43,14 @@ jobs:
       if: matrix.compiler == 'clang'
       run: |
         sudo apt-get update
-        sudo apt-get install -y libc++-18-dev libc++abi-18-dev
+        sudo apt-get install -y libc++-22-dev libc++abi-22-dev
       shell: bash
 
     - name: Setup ccache
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: ccache-${{ runner.os }}-${{ matrix.compiler }}-${{
-          hashFiles('cmake/testcoe.cmake', 'cmake/cryptopp.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
+          hashFiles('cmake/testcoe.cmake', 'cmake/cryptopp.cmake', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
         restore-keys: ccache-${{ runner.os }}-${{ matrix.compiler }}-
 
     - name: Configure CMake

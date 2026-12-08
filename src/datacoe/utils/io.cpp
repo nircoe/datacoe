@@ -15,6 +15,10 @@
     #include <cryptopp/osrng.h>
 #endif
 
+#if DATACOE_USE_LOGCOE
+    #include <logcoe.hpp>
+#endif
+
 namespace datacoe
 {
     namespace internal
@@ -29,47 +33,71 @@ namespace datacoe
                                                     0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
 #endif
 
-            // path.string() can throw on MSVC, u8string() can't
-            std::string path_text(const std::filesystem::path &path)
+            [[nodiscard]] std::expected<void, error> check_readable_file(const std::filesystem::path &path,
+                                                                         std::string_view method)
             {
-                const auto text = path.u8string();
-                return std::string(text.begin(), text.end());
-            }
-
-            std::expected<void, error> check_readable_file(const std::filesystem::path &path)
-            {
-                if (path.empty()) return std::unexpected(error{error_code::invalid_argument, "path is empty"});
+                if (path.empty())
+                    return std::unexpected(
+                        make_error(error_code::invalid_argument, std::format("{}: path is empty", method)));
 
                 std::error_code ec;
                 const auto status = std::filesystem::status(path, ec);
                 if (status.type() == std::filesystem::file_type::not_found)
-                    return std::unexpected(
-                        error{error_code::file_not_found, std::format("file not found: {}", path_text(path))});
+                    return std::unexpected(make_error(error_code::file_not_found,
+                                                      std::format("{}: file not found: {}", method, path_text(path))));
 
                 if (ec)
-                    return std::unexpected(error{error_code::file_read_failure,
-                                                 std::format("could not stat {}: {}", path_text(path), ec.message())});
+                    return std::unexpected(
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not stat {}: {}", method, path_text(path), ec.message())));
 
                 if (!std::filesystem::is_regular_file(status))
                     return std::unexpected(
-                        error{error_code::file_read_failure, std::format("not a regular file: {}", path_text(path))});
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: not a regular file: {}", method, path_text(path))));
 
                 return {};
             }
 
-            std::expected<std::ifstream, error> open_for_read(const std::filesystem::path &path)
+            [[nodiscard]] std::expected<std::ifstream, error> open_for_read(const std::filesystem::path &path,
+                                                                            std::string_view method)
             {
-                const auto readable = check_readable_file(path);
+                const auto readable = check_readable_file(path, method);
                 if (!readable) return std::unexpected(readable.error());
 
                 std::ifstream file(path, std::ios::binary);
                 if (!file.is_open())
                     return std::unexpected(
-                        error{error_code::file_read_failure, std::format("could not open file: {}", path_text(path))});
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not open file: {}", method, path_text(path))));
 
                 return file;
             }
+
+            void remove_temp(const std::filesystem::path &tmp, std::string_view method)
+            {
+                std::error_code ec;
+                std::filesystem::remove(tmp, ec);
+                if (ec)
+                    logcoe::warning(
+                        std::format("{}: could not remove temp file {}: {}", method, path_text(tmp), ec.message()));
+            }
         } // namespace
+
+        // u8string() can throw on MSVC for a path with broken UTF-16, and save and load log the path
+        // outside of any try
+        std::string path_text(const std::filesystem::path &path)
+        {
+            try
+            {
+                const auto text = path.u8string();
+                return std::string(text.begin(), text.end());
+            }
+            catch (const std::exception &)
+            {
+                return "<unprintable>";
+            }
+        }
 
         bool is_encrypted(std::string_view contents)
         {
@@ -77,7 +105,7 @@ namespace datacoe
         }
 
 #if DATACOE_ENABLE_ENCRYPTION
-        std::expected<std::string, error> encrypt(const std::string &plaintext)
+        std::expected<std::string, error> encrypt(const std::string &plaintext, std::string_view method)
         {
             try
             {
@@ -99,20 +127,23 @@ namespace datacoe
                 CryptoPP::StringSource ss2(combined, true,
                                            new CryptoPP::Base64Encoder(new CryptoPP::StringSink(encoded)));
 
+                logcoe::debug(std::format("{}: encrypted {} bytes", method, plaintext.size()));
                 return encoded;
             }
             catch (const std::exception &e)
             {
-                return std::unexpected(error{error_code::encryption_failure, e.what()});
+                return std::unexpected(
+                    make_error(error_code::encryption_failure, std::format("{}: {}", method, e.what())));
             }
         }
 
-        std::expected<std::string, error> decrypt(const std::string &file_contents)
+        std::expected<std::string, error> decrypt(const std::string &file_contents, std::string_view method)
         {
             try
             {
                 if (!file_contents.starts_with(ENCRYPTION_PREFIX))
-                    return std::unexpected(error{error_code::decryption_failure, "missing encryption prefix"});
+                    return std::unexpected(make_error(error_code::decryption_failure,
+                                                      std::format("{}: missing encryption prefix", method)));
 
                 const auto *encoded =
                     reinterpret_cast<const CryptoPP::byte *>(file_contents.data()) + ENCRYPTION_PREFIX.size();
@@ -123,7 +154,8 @@ namespace datacoe
                                            new CryptoPP::Base64Decoder(new CryptoPP::StringSink(decoded)));
 
                 if (decoded.size() <= CryptoPP::AES::BLOCKSIZE)
-                    return std::unexpected(error{error_code::decryption_failure, "encrypted data is too short"});
+                    return std::unexpected(make_error(error_code::decryption_failure,
+                                                      std::format("{}: encrypted data is too short", method)));
 
                 const auto *bytes = reinterpret_cast<const CryptoPP::byte *>(decoded.data());
                 std::string plaintext;
@@ -133,53 +165,60 @@ namespace datacoe
                     bytes + CryptoPP::AES::BLOCKSIZE, decoded.size() - CryptoPP::AES::BLOCKSIZE, true,
                     new CryptoPP::StreamTransformationFilter(decryption, new CryptoPP::StringSink(plaintext)));
 
+                logcoe::debug(std::format("{}: decrypted {} bytes", method, plaintext.size()));
                 return plaintext;
             }
             catch (const std::exception &e)
             {
-                return std::unexpected(error{error_code::decryption_failure, e.what()});
+                return std::unexpected(
+                    make_error(error_code::decryption_failure, std::format("{}: {}", method, e.what())));
             }
         }
 #else
-        std::expected<std::string, error> encrypt(const std::string &)
+        std::expected<std::string, error> encrypt(const std::string &, std::string_view method)
         {
-            return std::unexpected(
-                error{error_code::encryption_failure,
-                      "can't encrypt, DATACOE_ENABLE_ENCRYPTION is OFF. Set it to ON to enable encryption"});
+            return std::unexpected(make_error(
+                error_code::encryption_failure,
+                std::format("{}: can't encrypt, DATACOE_ENABLE_ENCRYPTION is OFF. Set it to ON to enable encryption",
+                            method)));
         }
 
-        std::expected<std::string, error> decrypt(const std::string &)
+        std::expected<std::string, error> decrypt(const std::string &, std::string_view method)
         {
-            return std::unexpected(
-                error{error_code::decryption_failure,
-                      "file is encrypted, but DATACOE_ENABLE_ENCRYPTION is OFF. Set it to ON to read it"});
+            return std::unexpected(make_error(
+                error_code::decryption_failure,
+                std::format("{}: file is encrypted, but DATACOE_ENABLE_ENCRYPTION is OFF. Set it to ON to read it",
+                            method)));
         }
 #endif
 
-        std::expected<std::string, error> read_file(const std::filesystem::path &path)
+        std::expected<std::string, error> read_file(const std::filesystem::path &path, std::string_view method)
         {
             try
             {
-                auto file = open_for_read(path);
+                auto file = open_for_read(path, method);
                 if (!file) return std::unexpected(file.error());
 
                 std::error_code ec;
                 const auto size = std::filesystem::file_size(path, ec);
                 if (ec)
                     return std::unexpected(
-                        error{error_code::file_read_failure, std::format("could not read file: {}", path_text(path))});
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not read file: {}", method, path_text(path))));
 
                 std::string contents(size, '\0');
                 file->read(contents.data(), static_cast<std::streamsize>(size));
                 if (static_cast<std::uintmax_t>(file->gcount()) != size)
                     return std::unexpected(
-                        error{error_code::file_read_failure, std::format("could not read file: {}", path_text(path))});
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not read file: {}", method, path_text(path))));
 
                 return contents;
             }
             catch (const std::exception &e)
             {
-                return std::unexpected(error{error_code::file_read_failure, e.what()});
+                return std::unexpected(
+                    make_error(error_code::file_read_failure, std::format("{}: {}", method, e.what())));
             }
         }
 
@@ -189,14 +228,17 @@ namespace datacoe
         // The save is replaced, not written in place. A symlink pointing at the save file itself is not
         // supported (it becomes a regular file) and the permissions reset to the default. A symlinked
         // directory works.
-        std::expected<void, error> write_file(const std::filesystem::path &path, const std::string &contents)
+        std::expected<void, error> write_file(const std::filesystem::path &path,
+                                              const std::string &contents,
+                                              std::string_view method)
         {
             try
             {
                 const auto filename = path.filename();
                 if (filename.empty() || filename == "." || filename == "..")
                     return std::unexpected(
-                        error{error_code::invalid_argument, std::format("path has no file name: {}", path_text(path))});
+                        make_error(error_code::invalid_argument,
+                                   std::format("{}: path has no file name: {}", method, path_text(path))));
 
                 auto tmp = path;
                 tmp += ".datacoe.tmp";
@@ -204,34 +246,37 @@ namespace datacoe
                 std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
                 if (!file.is_open())
                     return std::unexpected(
-                        error{error_code::file_write_failure, std::format("could not open file: {}", path_text(tmp))});
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: could not open file: {}", method, path_text(tmp))));
 
                 file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
                 file.close();
 
-                std::error_code ec;
                 if (file.fail())
                 {
-                    std::filesystem::remove(tmp, ec);
+                    remove_temp(tmp, method);
                     return std::unexpected(
-                        error{error_code::file_write_failure, std::format("could not write file: {}", path_text(tmp))});
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: could not write file: {}", method, path_text(tmp))));
                 }
 
+                logcoe::debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
+                std::error_code ec;
                 std::filesystem::rename(tmp, path, ec);
                 if (ec)
                 {
-                    std::error_code ignored;
-                    std::filesystem::remove(tmp, ignored);
+                    remove_temp(tmp, method);
                     return std::unexpected(
-                        error{error_code::file_write_failure,
-                              std::format("could not replace {}: {}", path_text(path), ec.message())});
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: could not replace {}: {}", method, path_text(path), ec.message())));
                 }
 
                 return {};
             }
             catch (const std::exception &e)
             {
-                return std::unexpected(error{error_code::file_write_failure, e.what()});
+                return std::unexpected(
+                    make_error(error_code::file_write_failure, std::format("{}: {}", method, e.what())));
             }
         }
     } // namespace internal
