@@ -3,6 +3,7 @@
 #include <datacoe/saveable.hpp>
 #include <datacoe/utils/error.hpp>
 #include <datacoe/utils/io.hpp>
+#include <datacoe_config.hpp>
 #include <nlohmann/json.hpp>
 #include <exception>
 #include <expected>
@@ -11,6 +12,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#if DATACOE_USE_LOGCOE
+    #include <logcoe.hpp>
+#endif
 
 namespace datacoe
 {
@@ -29,7 +34,7 @@ namespace datacoe
         if constexpr (saveable<T>)
         {
             constexpr std::string_view NAME = "datacoe::save()";
-            internal::log_debug(std::format("saving to {}", internal::path_text(path)));
+            logcoe::debug(std::format("{}: saving to {}", NAME, internal::path_text(path)));
 
             std::string text;
             try
@@ -45,21 +50,21 @@ namespace datacoe
             catch (const std::exception &e)
             {
                 return std::unexpected(
-                    internal::with_prefix(NAME, internal::make_error(error_code::serialization_failure, e.what())));
+                    internal::make_error(error_code::serialization_failure, std::format("{}: {}", NAME, e.what())));
             }
 
             if (encrypt)
             {
-                auto encrypted = internal::encrypt(text);
-                if (!encrypted) return std::unexpected(internal::with_prefix(NAME, encrypted.error()));
+                auto encrypted = internal::encrypt(text, NAME);
+                if (!encrypted) return std::unexpected(encrypted.error());
                 text = std::move(*encrypted);
             }
 
-            auto written = internal::write_file(path, text);
-            if (!written) return std::unexpected(internal::with_prefix(NAME, written.error()));
+            auto written = internal::write_file(path, text, NAME);
+            if (!written) return std::unexpected(written.error());
 
-            internal::log_info(std::format("saved {} ({} bytes, encrypted {})", internal::path_text(path), text.size(),
-                                           encrypt ? "yes" : "no"));
+            logcoe::info(std::format("{}: saved {} ({} bytes, encrypted {})", NAME, internal::path_text(path),
+                                     text.size(), encrypt ? "yes" : "no"));
             return {};
         }
         else
@@ -80,17 +85,17 @@ namespace datacoe
         if constexpr (saveable<T>)
         {
             constexpr std::string_view NAME = "datacoe::load()";
-            internal::log_debug(std::format("loading from {}", internal::path_text(path)));
+            logcoe::debug(std::format("{}: loading from {}", NAME, internal::path_text(path)));
 
-            auto contents = internal::read_file(path);
-            if (!contents) return std::unexpected(internal::with_prefix(NAME, contents.error()));
+            auto contents = internal::read_file(path, NAME);
+            if (!contents) return std::unexpected(contents.error());
 
             const auto bytes = contents->size();
             const bool encrypted = internal::is_encrypted(*contents);
             if (encrypted)
             {
-                auto plain = internal::decrypt(*contents);
-                if (!plain) return std::unexpected(internal::with_prefix(NAME, plain.error()));
+                auto plain = internal::decrypt(*contents, NAME);
+                if (!plain) return std::unexpected(plain.error());
                 contents = std::move(plain);
             }
 
@@ -102,7 +107,7 @@ namespace datacoe
             catch (const std::exception &e)
             {
                 return std::unexpected(
-                    internal::with_prefix(NAME, internal::make_error(error_code::parse_failure, e.what())));
+                    internal::make_error(error_code::parse_failure, std::format("{}: {}", NAME, e.what())));
             }
 
             T value;
@@ -113,11 +118,11 @@ namespace datacoe
             catch (const std::exception &e)
             {
                 return std::unexpected(
-                    internal::with_prefix(NAME, internal::make_error(error_code::deserialization_failure, e.what())));
+                    internal::make_error(error_code::deserialization_failure, std::format("{}: {}", NAME, e.what())));
             }
 
-            internal::log_info(std::format("loaded {} ({} bytes, encrypted {})", internal::path_text(path), bytes,
-                                           encrypted ? "yes" : "no"));
+            logcoe::info(std::format("{}: loaded {} ({} bytes, encrypted {})", NAME, internal::path_text(path), bytes,
+                                     encrypted ? "yes" : "no"));
             return value;
         }
         else

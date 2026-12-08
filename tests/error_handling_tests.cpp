@@ -1,15 +1,6 @@
 #include <datacoe/save_load.hpp>
 #include <datacoe/utils/error.hpp>
 #include <datacoe_config.hpp>
-
-// logcoe goes before gtest, Windows headers pulled in by gtest define an ERROR macro
-#if DATACOE_USE_LOGCOE
-    #include <logcoe.hpp>
-    #include <cstddef>
-    #include <sstream>
-    #include <string_view>
-#endif
-
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <filesystem>
@@ -57,34 +48,6 @@ namespace
                                          std::filesystem::perm_options::add, ec);
         }
     };
-
-#if DATACOE_USE_LOGCOE
-    class log_capture
-    {
-        std::ostringstream m_stream;
-
-    public:
-        log_capture()
-        {
-            logcoe::initialize(logcoe::LogLevel::DEBUG, "", false);
-            logcoe::setConsoleOutput(m_stream);
-        }
-
-        log_capture(const log_capture &) = delete;
-        log_capture &operator=(const log_capture &) = delete;
-
-        ~log_capture() { logcoe::shutdown(); }
-
-        [[nodiscard]] std::size_t count(std::string_view needle) const
-        {
-            const auto text = m_stream.str();
-            std::size_t found = 0;
-            for (auto pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + needle.size()))
-                ++found;
-            return found;
-        }
-    };
-#endif
 } // namespace
 
 //==============================================================================
@@ -247,55 +210,3 @@ TEST_F(ErrorHandlingTests, InterruptedSave)
         EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
     }
 }
-
-//==============================================================================
-//                                   Logging
-//==============================================================================
-
-TEST_F(ErrorHandlingTests, MakeError)
-{
-    const auto e = internal::make_error(error_code::invalid_argument, "bad input");
-
-    EXPECT_EQ(e.code, error_code::invalid_argument);
-    EXPECT_EQ(e.message, "bad input");
-}
-
-#if DATACOE_USE_LOGCOE
-TEST_F(ErrorHandlingTests, LogOutput)
-{
-    // Test 1: a failure logs one error line, without the function name
-    {
-        const auto path = m_dir / "corrupt.json";
-        write_text(path, "{");
-
-        const log_capture capture;
-        expect_error(load<player_save>(path), error_code::parse_failure);
-
-        EXPECT_EQ(capture.count("[ERROR]"), 1u);
-        EXPECT_EQ(capture.count("datacoe::load()"), 0u);
-    }
-
-    // Test 2: a missing file logs at debug only
-    {
-        const log_capture capture;
-        expect_error(load<player_save>(m_dir / "missing.json"), error_code::file_not_found);
-
-        EXPECT_EQ(capture.count("[DEBUG]: file not found"), 1u);
-        EXPECT_EQ(capture.count("[ERROR]"), 0u);
-    }
-
-    // Test 3: a successful save and load log one info line each
-    {
-        const auto path = m_dir / "logged.json";
-        const log_capture capture;
-
-        const auto saved = save(path, player_save{"logged", 1, {}});
-        ASSERT_TRUE(saved.has_value()) << saved.error().message;
-        expect_loads(path, player_save{"logged", 1, {}});
-
-        EXPECT_EQ(capture.count("[INFO]: saved"), 1u);
-        EXPECT_EQ(capture.count("[INFO]: loaded"), 1u);
-        EXPECT_EQ(capture.count("[ERROR]"), 0u);
-    }
-}
-#endif

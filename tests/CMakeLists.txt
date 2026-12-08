@@ -21,7 +21,6 @@ target_link_libraries(datacoe_tests
     PRIVATE
         datacoe
         testcoe
-        $<$<BOOL:${DATACOE_USE_LOGCOE}>:logcoe>
 )
 
 target_include_directories(datacoe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -47,7 +46,6 @@ if(DATACOE_BUILD_INDIVIDUAL_TESTS)
             PRIVATE
                 datacoe
                 testcoe
-                $<$<BOOL:${DATACOE_USE_LOGCOE}>:logcoe>
         )
 
         target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
