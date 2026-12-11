@@ -2,6 +2,7 @@
 #include <datacoe/utils/paths.hpp>
 #include <datacoe_config.hpp>
 #include <algorithm>
+#include <cstddef>
 #include <format>
 #include <string>
 #include <system_error>
@@ -40,6 +41,8 @@ namespace datacoe
 {
     namespace
     {
+        constexpr std::size_t MAX_GAME_NAME_LENGTH = 64;
+
         [[nodiscard]] bool is_allowed_character(char c)
         {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
@@ -63,9 +66,11 @@ namespace datacoe
 
         [[nodiscard]] std::expected<void, error> check_game_name(std::string_view game_name, std::string_view method)
         {
-            std::string_view reason;
+            std::string reason;
             if (game_name.empty())
                 reason = "it is empty";
+            else if (game_name.size() > MAX_GAME_NAME_LENGTH)
+                reason = std::format("it is longer than {} characters", MAX_GAME_NAME_LENGTH);
             else if (!std::ranges::all_of(game_name, is_allowed_character))
                 reason = "only ASCII letters, digits, space and . _ - ' are allowed";
             else if (game_name.front() == '.' || game_name.front() == ' ' || game_name.back() == '.' ||
@@ -169,10 +174,10 @@ namespace datacoe
             const auto data_home = env_path("XDG_DATA_HOME");
             if (data_home.is_absolute()) return data_home;
 
+            warn_if_relative(data_home, "XDG_DATA_HOME", method);
             auto home = env_path("HOME");
             if (!home.is_absolute())
             {
-                warn_if_relative(data_home, "XDG_DATA_HOME", method);
                 warn_if_relative(home, "HOME", method);
                 home = passwd_home();
             }

@@ -292,8 +292,8 @@ else
 
 - The helpers only build the path, they create nothing. `save` creates the folder.
 - The game name is the folder name, no organization name. Allowed: English letters, digits, space, `.` `_` `-` and
-  `'`. No leading or trailing `.` or space. Windows reserved names (CON, NUL, COM1 and similar) are rejected on every
-  platform. A bad name returns `invalid_argument`.
+  `'`, up to 64 characters. No leading or trailing `.` or space. Windows reserved names (CON, NUL, COM1 and
+  similar) are rejected on every platform. A bad name returns `invalid_argument`.
 - The environment variable is read first (empty or relative counts as unset). If it is missing, datacoe asks the OS
   for the user folder. If that fails too, it returns `path_resolution_failure`. It never switches to the executable
   folder on its own.

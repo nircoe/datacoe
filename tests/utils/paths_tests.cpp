@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -126,6 +127,15 @@ TEST_F(PathsTests, AcceptedGameNames)
         ASSERT_TRUE(result.has_value()) << result.error().message;
         EXPECT_EQ(result->filename(), name);
     }
+
+    // Test 3: the longest allowed name
+    {
+        const std::string name(64, 'a');
+
+        const auto result = user_data_directory(name);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_EQ(result->filename(), name);
+    }
 }
 
 TEST_F(PathsTests, RejectedGameNames)
@@ -157,6 +167,10 @@ TEST_F(PathsTests, RejectedGameNames)
     for (const std::string_view name :
          {"CON", "con", "Prn", "aUx", "NUL", "Nul.save", "COM0", "COM1", "lpt9", "CON .txt", "con.a.b"})
         expect_rejected(name);
+
+    // Test 5: longer than 64 characters
+    expect_rejected(std::string(65, 'a'));
+    expect_rejected(std::string(300, 'a'));
 }
 
 //==============================================================================
@@ -202,6 +216,22 @@ TEST_F(PathsTests, XdgDataHomeAndHome)
         ASSERT_TRUE(result.has_value()) << result.error().message;
         EXPECT_EQ(*result, m_dir / "home" / ".local/share/Snake");
     }
+
+    #if DATACOE_USE_LOGCOE
+    // Test 3: a relative XDG_DATA_HOME is logged even when HOME is fine
+    {
+        const env_guard data_home("XDG_DATA_HOME", "relative/dir");
+        std::ostringstream output;
+        logcoe::initialize(logcoe::LogLevel::WARNING);
+        logcoe::setConsoleOutput(output);
+
+        const auto result = user_data_directory("Snake");
+        logcoe::shutdown();
+
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_NE(output.str().find("XDG_DATA_HOME is not an absolute path"), std::string::npos) << output.str();
+    }
+    #endif
 }
 #endif
 
