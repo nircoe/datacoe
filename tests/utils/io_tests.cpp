@@ -218,12 +218,15 @@ TEST_F(IoTests, WriteFile)
     expect_error(internal::write_file(m_dir.path() / ".", "data", SAVE), error_code::invalid_argument);
     expect_error(internal::write_file(m_dir.path() / "..", "data", SAVE), error_code::invalid_argument);
 
-    // Test 6: nonexistent directory, nothing gets created
+    // Test 6: nonexistent directories are created, nested ones too
     {
-        const auto path = m_dir / "missing_dir" / "save.json";
+        const auto path = m_dir / "missing_dir" / "nested" / "save.json";
 
-        expect_error(internal::write_file(path, "data", SAVE), error_code::file_write_failure);
-        EXPECT_FALSE(std::filesystem::exists(m_dir / "missing_dir"));
+        const auto result = internal::write_file(path, "data", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+
+        EXPECT_EQ(read_text(path), "data");
+        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
     }
 
     // Test 7: stale temp file from an earlier crash is overwritten and gone afterwards

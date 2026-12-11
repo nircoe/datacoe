@@ -5,8 +5,8 @@
 #define DATACOE_USE_LOGCOE @DATACOE_USE_LOGCOE@
 
 // No-op logcoe so log calls compile without #if guards when logcoe is off
-#if !DATACOE_USE_LOGCOE && !defined(COE_LOGCOE_STUBS)
-    #define COE_LOGCOE_STUBS
+#if !DATACOE_USE_LOGCOE && !defined(LOGCOE_STUBS)
+    #define LOGCOE_STUBS
     #include <string>
 
 namespace logcoe

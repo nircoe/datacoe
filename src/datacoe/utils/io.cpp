@@ -228,6 +228,7 @@ namespace datacoe
         // The save is replaced, not written in place. A symlink pointing at the save file itself is not
         // supported (it becomes a regular file) and the permissions reset to the default. A symlinked
         // directory works.
+        // Missing parent directories are created, and they stay if the write fails after that.
         std::expected<void, error> write_file(const std::filesystem::path &path,
                                               const std::string &contents,
                                               std::string_view method)
@@ -239,6 +240,17 @@ namespace datacoe
                     return std::unexpected(
                         make_error(error_code::invalid_argument,
                                    std::format("{}: path has no file name: {}", method, path_text(path))));
+
+                std::error_code ec;
+                const auto parent = path.parent_path();
+                if (!parent.empty() && !std::filesystem::is_directory(parent, ec))
+                {
+                    std::filesystem::create_directories(parent, ec);
+                    if (ec)
+                        return std::unexpected(make_error(error_code::file_write_failure,
+                                                          std::format("{}: could not create directory {}: {}", method,
+                                                                      path_text(parent), ec.message())));
+                }
 
                 auto tmp = path;
                 tmp += ".datacoe.tmp";
@@ -261,7 +273,6 @@ namespace datacoe
                 }
 
                 logcoe::debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
-                std::error_code ec;
                 std::filesystem::rename(tmp, path, ec);
                 if (ec)
                 {

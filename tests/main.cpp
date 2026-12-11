@@ -15,6 +15,7 @@ int print_help()
     std::cout << "Available test suites:" << std::endl;
     std::cout << "  SaveableTests            - Saveable concept tests" << std::endl;
     std::cout << "  IoTests                  - Internal file I/O and encryption/decryption tests" << std::endl;
+    std::cout << "  PathsTests               - Save location helper tests" << std::endl;
     std::cout << "  SaveLoadTests            - Save and load API tests" << std::endl;
     std::cout << "  IntegrationTests         - Save and load workflow tests" << std::endl;
     std::cout << "  ErrorHandlingTests       - Error handling and recovery tests" << std::endl;
@@ -34,7 +35,7 @@ int main(int argc, char **argv)
     std::cout << "====================================================" << std::endl;
     std::cout << std::endl;
     std::cout << "Comprehensive testing for datacoe." << std::endl;
-    std::cout << "Testing Core Module: saveable, io, save_load" << std::endl;
+    std::cout << "Testing Core Module: saveable, io, paths, save_load" << std::endl;
     std::cout << "Testing Cross-Cutting: integration, error handling, memory, performance" << std::endl;
     std::cout << std::endl;
 

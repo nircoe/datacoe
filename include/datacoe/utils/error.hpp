@@ -14,7 +14,9 @@ namespace datacoe
         file_write_failure,
         invalid_argument,
         parse_failure,
-        serialization_failure
+        path_resolution_failure,
+        serialization_failure,
+        unsupported_platform
     };
 
     struct error
