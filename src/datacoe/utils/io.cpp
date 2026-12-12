@@ -69,7 +69,9 @@ namespace datacoe
 
             [[nodiscard]] bool is_transient(const std::error_code &ec)
             {
-                return ec.category() == std::system_category() && is_transient(static_cast<DWORD>(ec.value()));
+                // Some toolchains report the Win32 error as a generic EACCES instead.
+                return (ec.category() == std::system_category() && is_transient(static_cast<DWORD>(ec.value()))) ||
+                       ec == std::errc::permission_denied;
             }
 #endif
 
