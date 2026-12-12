@@ -52,6 +52,38 @@ namespace datacoe
                                                     0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
 #endif
 
+#if defined(_WIN32)
+            constexpr int MAX_TRIES = 50;
+
+            // Waits 2, 4, 8, 16 ms, then 20 ms for every try after that.
+            void retry_pause(int attempt)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(std::min(2 << std::min(attempt, 4), 20)));
+            }
+#endif
+
+            // TEMP DIAGNOSTIC, remove in its own commit
+            std::string temp_diag([[maybe_unused]] const std::filesystem::path &path,
+                                  [[maybe_unused]] unsigned long error)
+            {
+#if defined(_WIN32)
+                const auto attrs = GetFileAttributesW(path.c_str());
+                std::error_code ec;
+                const bool present = std::filesystem::exists(path, ec);
+                std::string siblings;
+                std::filesystem::directory_iterator it(path.parent_path(), ec);
+                for (int shown = 0; !ec && it != std::filesystem::directory_iterator() && shown < 8; ++shown)
+                {
+                    siblings += path_text(it->path().filename()) + ",";
+                    it.increment(ec);
+                }
+                return std::format(" [diag: error={} attrs=0x{:x} exists={} siblings={}]", error, attrs, present,
+                                   siblings);
+#else
+                return {};
+#endif
+            }
+
             [[nodiscard]] std::expected<void, error> check_readable_file(const std::filesystem::path &path,
                                                                          std::string_view method)
             {
@@ -62,18 +94,20 @@ namespace datacoe
                 std::error_code ec;
                 const auto status = std::filesystem::status(path, ec);
                 if (status.type() == std::filesystem::file_type::not_found)
-                    return std::unexpected(make_error(error_code::file_not_found,
-                                                      std::format("{}: file not found: {}", method, path_text(path))));
+                    return std::unexpected(
+                        make_error(error_code::file_not_found, std::format("{}: file not found: {}{}", method,
+                                                                           path_text(path), temp_diag(path, 0))));
 
                 if (ec)
                     return std::unexpected(
                         make_error(error_code::file_read_failure,
-                                   std::format("{}: could not stat {}: {}", method, path_text(path), ec.message())));
+                                   std::format("{}: could not stat {}: {}{}", method, path_text(path), ec.message(),
+                                               temp_diag(path, static_cast<unsigned long>(ec.value())))));
 
                 if (!std::filesystem::is_regular_file(status))
                     return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: not a regular file: {}", method, path_text(path))));
+                        make_error(error_code::file_read_failure, std::format("{}: not a regular file: {}{}", method,
+                                                                              path_text(path), temp_diag(path, 0))));
 
                 return {};
             }
@@ -99,16 +133,34 @@ namespace datacoe
             [[nodiscard]] std::expected<std::string, error> read_shared(const std::filesystem::path &path,
                                                                         std::string_view method)
             {
+                // A save replacing the file can make it unreachable for a few ms, so access denied gets retried.
+                for (int attempt = 0; attempt < MAX_TRIES; ++attempt)
+                {
+                    std::error_code ec;
+                    std::filesystem::status(path, ec);
+                    if (ec != std::errc::permission_denied) break;
+                    retry_pause(attempt);
+                }
+
                 const auto readable = check_readable_file(path, method);
                 if (!readable) return std::unexpected(readable.error());
 
-                const HANDLE file =
-                    CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                HANDLE file = INVALID_HANDLE_VALUE;
+                DWORD open_error = 0;
+                for (int attempt = 0; attempt < MAX_TRIES; ++attempt)
+                {
+                    file =
+                        CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    if (file != INVALID_HANDLE_VALUE) break;
+                    open_error = GetLastError();
+                    if (open_error != ERROR_ACCESS_DENIED) break;
+                    retry_pause(attempt);
+                }
                 if (file == INVALID_HANDLE_VALUE)
-                    return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: could not open file: {}", method, path_text(path))));
+                    return std::unexpected(make_error(error_code::file_read_failure,
+                                                      std::format("{}: could not open file: {}{}", method,
+                                                                  path_text(path), temp_diag(path, open_error))));
 
                 LARGE_INTEGER size{};
                 std::string contents;
@@ -126,12 +178,13 @@ namespace datacoe
                         done += got;
                     }
                 }
+                const DWORD read_error = ok ? 0 : GetLastError();
                 CloseHandle(file);
 
                 if (!ok)
-                    return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: could not read file: {}", method, path_text(path))));
+                    return std::unexpected(make_error(error_code::file_read_failure,
+                                                      std::format("{}: could not read file: {}{}", method,
+                                                                  path_text(path), temp_diag(path, read_error))));
 
                 return contents;
             }
@@ -143,10 +196,9 @@ namespace datacoe
             {
                 std::filesystem::rename(tmp, path, ec);
 #if defined(_WIN32)
-                constexpr int MAX_TRIES = 10;
-                for (int attempt = 1; ec && attempt < MAX_TRIES; ++attempt)
+                for (int attempt = 0; ec && attempt < MAX_TRIES; ++attempt)
                 {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    retry_pause(attempt);
                     std::filesystem::rename(tmp, path, ec);
                 }
 #endif
@@ -381,7 +433,8 @@ namespace datacoe
                 if (ec)
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
-                                   std::format("{}: could not replace {}: {}", method, path_text(path), ec.message())));
+                                   std::format("{}: could not replace {}: {}{}", method, path_text(path), ec.message(),
+                                               temp_diag(path, static_cast<unsigned long>(ec.value())))));
 
                 guard.committed = true;
                 return {};
