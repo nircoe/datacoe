@@ -137,7 +137,7 @@ namespace datacoe
                 for (int attempt = 0; attempt < MAX_TRIES; ++attempt)
                 {
                     std::error_code ec;
-                    std::filesystem::status(path, ec);
+                    [[maybe_unused]] const auto status = std::filesystem::status(path, ec);
                     if (ec != std::errc::permission_denied) break;
                     retry_pause(attempt);
                 }
