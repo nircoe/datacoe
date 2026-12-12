@@ -99,7 +99,8 @@ namespace
                     while (!go)
                         std::this_thread::yield();
                     auto &result = reader_results[static_cast<std::size_t>(r)];
-                    while (writers_done < WRITER_COUNT)
+                    // Loads at least once, even if the writers finish before this thread gets scheduled.
+                    do
                     {
                         const auto loaded = load<player_save>(path);
                         if (loaded && is_consistent(*loaded))
@@ -107,7 +108,7 @@ namespace
                         else if (result.first_problem.empty())
                             result.first_problem =
                                 loaded ? "torn payload: " + loaded->nickname : loaded.error().message;
-                    }
+                    } while (writers_done < WRITER_COUNT);
                 });
         }
 
