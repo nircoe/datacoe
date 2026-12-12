@@ -120,34 +120,37 @@ namespace datacoe
             [[nodiscard]] std::expected<std::string, error> read_shared(const std::filesystem::path &path,
                                                                         std::string_view method)
             {
-                // A save replacing the file can make it unreachable for a few ms, so access denied gets retried.
+                // A save replacing the file can make it unreachable for a few ms, so the stat and the open
+                // both retry on access denied.
+                HANDLE file = INVALID_HANDLE_VALUE;
                 for (int attempt = 0; attempt < MAX_TRIES; ++attempt)
                 {
                     std::error_code ec;
-                    [[maybe_unused]] const auto status = std::filesystem::status(path, ec);
-                    if (ec != std::errc::permission_denied) break;
-                    retry_pause(attempt);
-                }
+                    const auto status = std::filesystem::status(path, ec);
+                    if (ec == std::errc::permission_denied)
+                    {
+                        retry_pause(attempt);
+                        continue;
+                    }
+                    // Anything but a plain file is reported below with its proper message.
+                    if (ec || !std::filesystem::is_regular_file(status)) break;
 
-                const auto readable = check_readable_file(path, method);
-                if (!readable) return std::unexpected(readable.error());
-
-                HANDLE file = INVALID_HANDLE_VALUE;
-                DWORD open_error = 0;
-                for (int attempt = 0; attempt < MAX_TRIES; ++attempt)
-                {
                     file =
                         CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
                     if (file != INVALID_HANDLE_VALUE) break;
-                    open_error = GetLastError();
-                    if (!is_transient(open_error)) break;
+                    if (!is_transient(GetLastError())) break;
                     retry_pause(attempt);
                 }
                 if (file == INVALID_HANDLE_VALUE)
+                {
+                    const auto readable = check_readable_file(path, method);
+                    if (!readable) return std::unexpected(readable.error());
+
                     return std::unexpected(
                         make_error(error_code::file_read_failure,
                                    std::format("{}: could not open file: {}", method, path_text(path))));
+                }
 
                 LARGE_INTEGER size{};
                 std::string contents;
