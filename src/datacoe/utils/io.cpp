@@ -1,6 +1,8 @@
 #include <datacoe/utils/io.hpp>
 #include <datacoe_config.hpp>
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <format>
@@ -20,6 +22,20 @@
 
 #if DATACOE_USE_LOGCOE
     #include <logcoe.hpp>
+#endif
+
+// logcoe has ERROR and DEBUG enumerators that don't compile after the Windows headers,
+// so datacoe_config.hpp and logcoe stay above this block
+#if defined(_WIN32)
+    #include <chrono>
+    #include <thread>
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #include <windows.h>
 #endif
 
 namespace datacoe
@@ -62,6 +78,7 @@ namespace datacoe
                 return {};
             }
 
+#if !defined(_WIN32)
             [[nodiscard]] std::expected<std::ifstream, error> open_for_read(const std::filesystem::path &path,
                                                                             std::string_view method)
             {
@@ -75,6 +92,64 @@ namespace datacoe
                                    std::format("{}: could not open file: {}", method, path_text(path))));
 
                 return file;
+            }
+#else
+            // std::ifstream opens without FILE_SHARE_DELETE, and Windows can't rename over a file that is
+            // open that way. A save would fail while a load is reading the same path.
+            [[nodiscard]] std::expected<std::string, error> read_shared(const std::filesystem::path &path,
+                                                                        std::string_view method)
+            {
+                const auto readable = check_readable_file(path, method);
+                if (!readable) return std::unexpected(readable.error());
+
+                const HANDLE file =
+                    CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (file == INVALID_HANDLE_VALUE)
+                    return std::unexpected(
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not open file: {}", method, path_text(path))));
+
+                LARGE_INTEGER size{};
+                std::string contents;
+                bool ok = GetFileSizeEx(file, &size) && size.QuadPart >= 0;
+                if (ok)
+                {
+                    contents.resize(static_cast<std::size_t>(size.QuadPart));
+                    std::size_t done = 0;
+                    while (ok && done < contents.size())
+                    {
+                        DWORD got = 0;
+                        const auto left = contents.size() - done;
+                        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(left, 1u << 30));
+                        ok = ReadFile(file, contents.data() + done, chunk, &got, nullptr) && got != 0;
+                        done += got;
+                    }
+                }
+                CloseHandle(file);
+
+                if (!ok)
+                    return std::unexpected(
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not read file: {}", method, path_text(path))));
+
+                return contents;
+            }
+#endif
+
+            // Windows can refuse the rename for a moment while another save or an antivirus scan holds the
+            // target, so it gets a few tries.
+            void replace_file(const std::filesystem::path &tmp, const std::filesystem::path &path, std::error_code &ec)
+            {
+                std::filesystem::rename(tmp, path, ec);
+#if defined(_WIN32)
+                constexpr int MAX_TRIES = 10;
+                for (int attempt = 1; ec && attempt < MAX_TRIES; ++attempt)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    std::filesystem::rename(tmp, path, ec);
+                }
+#endif
             }
 
             void remove_temp(const std::filesystem::path &tmp, std::string_view method)
@@ -218,6 +293,9 @@ namespace datacoe
         {
             try
             {
+#if defined(_WIN32)
+                return read_shared(path, method);
+#else
                 auto file = open_for_read(path, method);
                 if (!file) return std::unexpected(file.error());
 
@@ -238,6 +316,7 @@ namespace datacoe
                                    std::format("{}: could not read file: {}", method, path_text(path))));
 
                 return contents;
+#endif
             }
             catch (const std::exception &e)
             {
@@ -298,7 +377,7 @@ namespace datacoe
                                    std::format("{}: could not write file: {}", method, path_text(tmp))));
 
                 logcoe::debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
-                std::filesystem::rename(tmp, path, ec);
+                replace_file(tmp, path, ec);
                 if (ec)
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
