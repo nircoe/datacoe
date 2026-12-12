@@ -60,6 +60,17 @@ namespace datacoe
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(std::min(2 << std::min(attempt, 4), 20)));
             }
+
+            // The two errors another process holding the file for a moment can cause.
+            [[nodiscard]] bool is_transient(DWORD error)
+            {
+                return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION;
+            }
+
+            [[nodiscard]] bool is_transient(const std::error_code &ec)
+            {
+                return ec.category() == std::system_category() && is_transient(static_cast<DWORD>(ec.value()));
+            }
 #endif
 
             [[nodiscard]] std::expected<void, error> check_readable_file(const std::filesystem::path &path,
@@ -130,7 +141,7 @@ namespace datacoe
                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
                     if (file != INVALID_HANDLE_VALUE) break;
                     open_error = GetLastError();
-                    if (open_error != ERROR_ACCESS_DENIED) break;
+                    if (!is_transient(open_error)) break;
                     retry_pause(attempt);
                 }
                 if (file == INVALID_HANDLE_VALUE)
@@ -166,12 +177,16 @@ namespace datacoe
 #endif
 
             // Windows can refuse the rename for a moment while another save or an antivirus scan holds the
-            // target, so it gets a few tries.
+            // target, so it gets a few tries. Other errors fail at once.
             void replace_file(const std::filesystem::path &tmp, const std::filesystem::path &path, std::error_code &ec)
             {
                 std::filesystem::rename(tmp, path, ec);
 #if defined(_WIN32)
-                for (int attempt = 0; ec && attempt < MAX_TRIES; ++attempt)
+                // A directory in the way also reports access denied, but it never goes away.
+                std::error_code ignored;
+                if (ec && std::filesystem::is_directory(path, ignored)) return;
+
+                for (int attempt = 0; ec && is_transient(ec) && attempt < MAX_TRIES; ++attempt)
                 {
                     retry_pause(attempt);
                     std::filesystem::rename(tmp, path, ec);
@@ -196,7 +211,16 @@ namespace datacoe
 
                 ~temp_guard()
                 {
-                    if (!committed) remove_temp(tmp, method);
+                    if (committed) return;
+
+                    // Formatting or logging the failed removal can throw, and a destructor must not.
+                    try
+                    {
+                        remove_temp(tmp, method);
+                    }
+                    catch (...)
+                    {
+                    }
                 }
             };
 
