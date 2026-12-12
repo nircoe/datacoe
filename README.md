@@ -33,6 +33,7 @@ The generic, templated `save`/`load` API has landed. The library no longer ships
 The library covers:
 
 - Reading and writing game data to files
+- Finding where to keep saves: the per-user data folder, or the executable folder for portable mode
 - Serialization and deserialization of game data using [nlohmann/json](https://github.com/nlohmann/json)
 - Optional encryption and decryption of data using [CryptoPP](https://github.com/weidai11/cryptopp) (built with [CryptoPP-CMake](https://github.com/abdes/cryptopp-cmake))
 - Test suite using [Google Test](https://github.com/google/googletest), with [testcoe](https://github.com/nircoe/testcoe) adding grid visualization and crash reporting
@@ -42,12 +43,15 @@ The library covers:
 ## Features
 
 - Basic error handling for file operations
+- Save location helpers: `user_data_directory`, `executable_directory`, `resolve_path`
+- `save` creates missing parent directories
 - JSON-based serialization and deserialization
 - Optional AES encryption, off by default (see [Encryption](#encryption))
 - Optional logging with logcoe, off by default (see [Logging](#logging))
 - Test suite covering:
   - Saveable concept and the I/O layer
   - Save/load round trips
+  - Save location helpers
   - Error handling
   - Integration
   - Memory usage
@@ -76,7 +80,9 @@ The library is a header-only `save`/`load` API on top of a small compiled I/O la
 └─────────────────────────────────────┘
 ```
 
-- `datacoe/save_load.hpp` is the only header you include
+- `datacoe/save_load.hpp` has `save` and `load`
+- `datacoe/utils/paths.hpp` has the save location helpers (see [Save location](#save-location)). It is a separate
+  header, `save_load.hpp` does not include it
 - Any struct that is default constructible, copyable and has nlohmann/json `to_json`/`from_json` is `saveable`
 - The I/O layer (`datacoe::internal`) is not public API
 
@@ -211,14 +217,22 @@ game::save_data data{"Player1", 1000, {1, 2}};
 
 // Plain JSON
 auto saved = datacoe::save("save_game.json", data);
+if (!saved)
+{
+    // saved.error().message says what went wrong
+}
 
 // AES encrypted (needs DATACOE_ENABLE_ENCRYPTION=ON)
 auto encrypted = datacoe::save("save_game.json", data, true);
+if (!encrypted)
+{
+    // Same handling
+}
 ```
 
 `save` returns `std::expected<void, datacoe::error>`. It writes `<path>.datacoe.tmp` and then renames it over the
 target, so a crash or a write error never destroys the old save. Power loss is not covered, the standard library has
-no fsync.
+no fsync. Missing parent directories are created.
 
 - `<path>.datacoe.tmp` is reserved, don't keep other files under that name.
 - The save file is replaced, so a symlink pointing at it is not supported (it becomes a regular file and the
@@ -246,6 +260,67 @@ else
 ```
 
 `load` returns `std::expected<T, datacoe::error>`. Encryption is detected from the file, there is no flag to pass.
+
+### Save location
+
+Keep saves in the per-user data folder, not next to the executable. Install folders are often read-only, and an
+update or uninstall can wipe them. `user_data_directory` returns that folder:
+
+```cpp
+#include <datacoe/utils/paths.hpp>
+
+auto dir = datacoe::user_data_directory("My Game");
+if (dir)
+{
+    auto saved = datacoe::save(*dir / "save_game.json", data);
+    if (!saved)
+    {
+        // saved.error().message says what went wrong
+    }
+}
+else
+{
+    // dir.error().message says what went wrong
+}
+```
+
+| Platform | Folder |
+|---|---|
+| Windows | `%APPDATA%\<game>` |
+| macOS | `~/Library/Application Support/<game>` |
+| Linux | `$XDG_DATA_HOME/<game>`, or `~/.local/share/<game>` |
+
+- The helpers only build the path, they create nothing. `save` creates the folder.
+- The game name is the folder name, no organization name. Allowed: English letters, digits, space, `.` `_` `-` and
+  `'`, up to 64 characters. No leading or trailing `.` or space. Windows reserved names (CON, NUL, COM1 and
+  similar) are rejected on every platform. A bad name returns `invalid_argument`.
+- The environment variable is read first (empty or relative counts as unset). If it is missing, datacoe asks the OS
+  for the user folder. If that fails too, it returns `path_resolution_failure`. It never switches to the executable
+  folder on its own.
+- On a platform other than Windows, macOS or Linux, it returns `unsupported_platform`.
+
+#### Portable mode
+
+`executable_directory()` returns the folder of the running executable. `resolve_path(relative)` returns a path
+inside it, and rejects empty, absolute and `..` escaping input with `invalid_argument`.
+
+Portable mode (saves next to the executable, for a USB stick or a zip) is the game's choice. datacoe has no switch
+for it. A common way is a marker file:
+
+```cpp
+std::expected<std::filesystem::path, datacoe::error> save_directory()
+{
+    auto exe_dir = datacoe::executable_directory();
+    if (!exe_dir)
+        return std::unexpected(exe_dir.error());
+
+    std::error_code ec;
+    if (std::filesystem::exists(*exe_dir / "portable.txt", ec))
+        return exe_dir;
+
+    return datacoe::user_data_directory("My Game");
+}
+```
 
 ### Your own data
 
@@ -305,6 +380,7 @@ The project includes a test suite built with Google Test, run through a CLI disp
 
 - Saveable concept and the I/O layer
 - Save/load round trips
+- Save location helpers
 - Error handling
 - Integration
 - Memory usage
@@ -464,6 +540,7 @@ To contribute:
 ### Implemented Features
 - Basic file input/output operations
 - Crash-safe save (write to a temp file, then rename)
+- Save location helpers (per-user data folder, executable folder)
 - JSON serialization using nlohmann/json
 - AES encryption/decryption using CryptoPP
 - Test suite with Google Test

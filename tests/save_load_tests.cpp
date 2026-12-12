@@ -263,13 +263,8 @@ TEST_F(SaveLoadTests, ErrorMapping)
     expect_error(save(std::filesystem::path(), player_save{}), error_code::invalid_argument);
     expect_error(load<player_save>(std::filesystem::path()), error_code::invalid_argument);
 
-    // Test 9: nonexistent directory, the message carries the save prefix (internal I/O error)
-    {
-        const auto result = save(m_dir / "missing_dir" / "save.json", player_save{});
-
-        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::file_write_failure));
-        EXPECT_TRUE(result.error().message.starts_with("datacoe::save()"));
-    }
+    // Test 9: nonexistent directories are created, nested ones too
+    expect_round_trip(m_dir / "missing_dir" / "nested" / "save.json", player_save{"nested", 1, {}});
 
     // Test 10: loading a directory
     expect_error(load<player_save>(m_dir.path()), error_code::file_read_failure);
@@ -282,6 +277,17 @@ TEST_F(SaveLoadTests, ErrorMapping)
         g_throw_in_ctor = true;
         expect_error(load<throwing_ctor_save>(path), error_code::deserialization_failure);
         g_throw_in_ctor = false;
+    }
+
+    // Test 12: the parent is a file, the message carries the save prefix (internal I/O error)
+    {
+        const auto parent = m_dir / "a_file";
+        write_text(parent, "");
+
+        const auto result = save(parent / "save.json", player_save{});
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::file_write_failure));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::save()"));
     }
 }
 
@@ -344,6 +350,36 @@ TEST_F(SaveLoadTests, FailedWriteKeepsExistingEncryptedSave)
         expect_error(save(path, player_save{"\xff", 2, {}}, true), error_code::serialization_failure);
         expect_loads(path, original);
         EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+    }
+}
+
+//==============================================================================
+//                              Symlinked Directory
+//==============================================================================
+
+TEST_F(SaveLoadTests, SaveThroughSymlinkedDirectory)
+{
+    std::error_code ec;
+    const auto real = m_dir / "real";
+    const auto link = m_dir / "link";
+    std::filesystem::create_directory(real, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    std::filesystem::create_directory_symlink(real, link, ec);
+    if (ec) GTEST_SKIP() << "can't create a symlink: " << ec.message();
+
+    // Test 1: the parent is the symlink itself
+    {
+        expect_round_trip(link / "save.json", player_save{"linked", 1, {}});
+        EXPECT_TRUE(std::filesystem::exists(real / "save.json"));
+        EXPECT_TRUE(std::filesystem::is_symlink(link));
+    }
+
+    // Test 2: a missing directory below the symlink is created in the real one
+    {
+        expect_round_trip(link / "nested" / "save.json", player_save{"nested", 2, {}});
+        EXPECT_TRUE(std::filesystem::exists(real / "nested" / "save.json"));
+        EXPECT_TRUE(std::filesystem::is_symlink(link));
     }
 }
 

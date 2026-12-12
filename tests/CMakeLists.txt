@@ -5,6 +5,7 @@ datacoe_ignore_external_warnings(testcoe_headers)
 set(test_files
     saveable_tests.cpp
     utils/io_tests.cpp
+    utils/paths_tests.cpp
     save_load_tests.cpp
     integration_tests.cpp
     error_handling_tests.cpp
@@ -24,6 +25,7 @@ target_link_libraries(datacoe_tests
 )
 
 target_include_directories(datacoe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(datacoe_tests PRIVATE DATACOE_TEST_EXE_DIR="$<TARGET_FILE_DIR:datacoe_tests>")
 
 datacoe_enable_strict_warnings(datacoe_tests)
 datacoe_enable_static_mingw_runtime(datacoe_tests)
@@ -49,6 +51,7 @@ if(DATACOE_BUILD_INDIVIDUAL_TESTS)
         )
 
         target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_definitions(${test_name} PRIVATE DATACOE_TEST_EXE_DIR="$<TARGET_FILE_DIR:${test_name}>")
 
         datacoe_enable_strict_warnings(${test_name})
         datacoe_enable_static_mingw_runtime(${test_name})

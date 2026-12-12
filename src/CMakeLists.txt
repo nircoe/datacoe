@@ -1,11 +1,13 @@
 add_library(datacoe
     datacoe/utils/error.cpp
     datacoe/utils/io.cpp
+    datacoe/utils/paths.cpp
 )
 
 target_link_libraries(datacoe
     PRIVATE
         $<$<BOOL:${DATACOE_ENABLE_ENCRYPTION}>:cryptopp>
+        "$<$<PLATFORM_ID:Windows>:shell32;ole32;uuid>"
     PUBLIC
         datacoe_headers
 )
