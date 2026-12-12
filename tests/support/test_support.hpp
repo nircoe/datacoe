@@ -132,11 +132,21 @@ namespace test_utils
         EXPECT_EQ(result.error().code, code);
     }
 
-    inline std::filesystem::path tmp_path(const std::filesystem::path &path)
+    // Temp files a save of target_path leaves behind, named <filename>.<token>.datacoe.tmp
+    inline std::vector<std::filesystem::path> temp_files(const std::filesystem::path &target_path)
     {
-        auto tmp = path;
-        tmp += ".datacoe.tmp";
-        return tmp;
+        std::vector<std::filesystem::path> found;
+        const auto prefix = target_path.filename().string() + ".";
+        const std::string suffix = ".datacoe.tmp";
+
+        std::error_code ec;
+        for (const auto &entry : std::filesystem::directory_iterator(target_path.parent_path(), ec))
+        {
+            const auto name = entry.path().filename().string();
+            if (name.size() > prefix.size() + suffix.size() && name.starts_with(prefix) && name.ends_with(suffix))
+                found.push_back(entry.path());
+        }
+        return found;
     }
 
     inline std::string read_text(const std::filesystem::path &path)

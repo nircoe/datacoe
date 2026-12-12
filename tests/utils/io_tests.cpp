@@ -185,7 +185,7 @@ TEST_F(IoTests, WriteFile)
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), contents);
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 
     // Test 2: overwrites an existing file
@@ -197,7 +197,7 @@ TEST_F(IoTests, WriteFile)
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), "new");
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 
     // Test 3: empty contents
@@ -226,19 +226,22 @@ TEST_F(IoTests, WriteFile)
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), "data");
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 
-    // Test 7: stale temp file from an earlier crash is overwritten and gone afterwards
+    // Test 7: stray temp file from an earlier crash is ignored and stays
     {
-        const auto path = m_dir / "stale.json";
-        write_text(tmp_path(path), "garbage from a crash");
+        const auto path = m_dir / "stray.json";
+        auto stray = path;
+        stray += ".1234abcd0.datacoe.tmp";
+        write_text(stray, "garbage from a crash");
 
         const auto result = internal::write_file(path, "fresh", SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
 
         EXPECT_EQ(read_text(path), "fresh");
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_EQ(read_text(stray), "garbage from a crash");
+        EXPECT_EQ(temp_files(path).size(), 1u);
     }
 }
 
@@ -246,24 +249,7 @@ TEST_F(IoTests, WriteFileFailureKeepsExistingSave)
 {
     std::error_code ec;
 
-    // Test 1: temp path is a directory, the write fails and the original stays
-    {
-        const auto path = m_dir / "blocked_tmp.json";
-        const auto result = internal::write_file(path, "original", SAVE);
-        ASSERT_TRUE(result.has_value()) << result.error().message;
-
-        std::filesystem::create_directory(tmp_path(path), ec);
-        ASSERT_FALSE(ec) << ec.message();
-
-        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
-
-        const auto contents = internal::read_file(path, LOAD);
-        ASSERT_TRUE(contents.has_value()) << contents.error().message;
-        EXPECT_EQ(*contents, "original");
-        EXPECT_TRUE(std::filesystem::is_directory(tmp_path(path)));
-    }
-
-    // Test 2: the target is a directory, the rename fails and the temp file is removed
+    // Test 1: the target is a directory, the rename fails and the temp file is removed
     {
         const auto path = m_dir / "blocked_target.json";
         std::filesystem::create_directory(path, ec);
@@ -271,7 +257,7 @@ TEST_F(IoTests, WriteFileFailureKeepsExistingSave)
 
         expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
 
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
         EXPECT_TRUE(std::filesystem::is_directory(path));
     }
 }

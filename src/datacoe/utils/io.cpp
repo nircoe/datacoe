@@ -1,9 +1,12 @@
 #include <datacoe/utils/io.hpp>
 #include <datacoe_config.hpp>
+#include <atomic>
 #include <cstdint>
 #include <exception>
 #include <format>
 #include <fstream>
+#include <random>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -81,6 +84,25 @@ namespace datacoe
                 if (ec)
                     logcoe::warning(
                         std::format("{}: could not remove temp file {}: {}", method, path_text(tmp), ec.message()));
+            }
+
+            struct temp_guard
+            {
+                const std::filesystem::path &tmp;
+                std::string_view method;
+                bool committed = false;
+
+                ~temp_guard()
+                {
+                    if (!committed) remove_temp(tmp, method);
+                }
+            };
+
+            std::string temp_token()
+            {
+                static const std::uint32_t process_random = std::random_device{}();
+                static std::atomic<std::uint64_t> counter = 0;
+                return std::format("{:08x}{}", process_random, counter.fetch_add(1));
             }
         } // namespace
 
@@ -199,16 +221,18 @@ namespace datacoe
                 auto file = open_for_read(path, method);
                 if (!file) return std::unexpected(file.error());
 
-                std::error_code ec;
-                const auto size = std::filesystem::file_size(path, ec);
-                if (ec)
+                file->seekg(0, std::ios::end);
+                const auto end = file->tellg();
+                file->seekg(0);
+                if (!*file || end < 0)
                     return std::unexpected(
                         make_error(error_code::file_read_failure,
                                    std::format("{}: could not read file: {}", method, path_text(path))));
 
-                std::string contents(size, '\0');
-                file->read(contents.data(), static_cast<std::streamsize>(size));
-                if (static_cast<std::uintmax_t>(file->gcount()) != size)
+                const auto size = static_cast<std::streamsize>(end);
+                std::string contents(static_cast<std::size_t>(size), '\0');
+                file->read(contents.data(), size);
+                if (file->gcount() != size)
                     return std::unexpected(
                         make_error(error_code::file_read_failure,
                                    std::format("{}: could not read file: {}", method, path_text(path))));
@@ -224,7 +248,9 @@ namespace datacoe
 
         // The old save is only replaced by the final rename, so a crash or a write error never destroys it.
         // A power cut can still leave a partial file after the rename, the standard library has no fsync.
-        // <path>.datacoe.tmp is reserved. Concurrent saves to the same path share it and are not supported.
+        // Each save writes its own temp file next to the target, so concurrent saves and loads on one path are
+        // safe and the last rename wins. A crash can leave a stray *.datacoe.tmp, nothing cleans it up. The temp
+        // name adds about 20 characters to the path length.
         // The save is replaced, not written in place. A symlink pointing at the save file itself is not
         // supported (it becomes a regular file) and the permissions reset to the default. A symlinked
         // directory works.
@@ -253,7 +279,7 @@ namespace datacoe
                 }
 
                 auto tmp = path;
-                tmp += ".datacoe.tmp";
+                tmp += std::format(".{}.datacoe.tmp", temp_token());
 
                 std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
                 if (!file.is_open())
@@ -261,27 +287,24 @@ namespace datacoe
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not open file: {}", method, path_text(tmp))));
 
+                temp_guard guard{tmp, method};
+
                 file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
                 file.close();
 
                 if (file.fail())
-                {
-                    remove_temp(tmp, method);
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not write file: {}", method, path_text(tmp))));
-                }
 
                 logcoe::debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
                 std::filesystem::rename(tmp, path, ec);
                 if (ec)
-                {
-                    remove_temp(tmp, method);
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not replace {}: {}", method, path_text(path), ec.message())));
-                }
 
+                guard.committed = true;
                 return {};
             }
             catch (const std::exception &e)

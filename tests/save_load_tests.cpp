@@ -3,11 +3,16 @@
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <atomic>
 #include <climits>
 #include <filesystem>
+#include <format>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <system_error>
+#include <thread>
+#include <vector>
 
 using namespace datacoe;
 using namespace test_utils;
@@ -29,6 +34,107 @@ namespace
         const auto loaded = load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, expected);
+    }
+
+    constexpr int WRITER_COUNT = 4;
+    constexpr int READER_COUNT = 4;
+    constexpr int SAVES_PER_WRITER = 50;
+    constexpr int SEQUENCE_SPAN = 1000;
+    constexpr std::size_t PAYLOAD_SIZE = 3000;
+
+    player_save make_payload(int writer, int sequence)
+    {
+        const int value = writer * SEQUENCE_SPAN + sequence;
+        return player_save{std::format("writer_{}_{}", writer, sequence), value, std::vector<int>(PAYLOAD_SIZE, value)};
+    }
+
+    bool is_consistent(const player_save &data)
+    {
+        return data == make_payload(data.highscore / SEQUENCE_SPAN, data.highscore % SEQUENCE_SPAN);
+    }
+
+    struct thread_result
+    {
+        int ok_count = 0;
+        std::string first_problem;
+    };
+
+    void run_concurrent_save_and_load(const temp_dir &dir, const std::string &file_name, bool encrypt)
+    {
+        const auto path = dir / file_name;
+        const auto baseline = save(path, make_payload(0, 0), encrypt);
+        ASSERT_TRUE(baseline.has_value()) << baseline.error().message;
+
+        std::atomic<bool> go = false;
+        std::atomic<int> writers_done = 0;
+        std::vector<thread_result> writer_results(WRITER_COUNT);
+        std::vector<thread_result> reader_results(READER_COUNT);
+        std::vector<std::jthread> threads;
+
+        for (int w = 0; w < WRITER_COUNT; ++w)
+        {
+            threads.emplace_back(
+                [&, w]
+                {
+                    while (!go)
+                        std::this_thread::yield();
+                    auto &result = writer_results[static_cast<std::size_t>(w)];
+                    for (int i = 0; i < SAVES_PER_WRITER; ++i)
+                    {
+                        const auto saved = save(path, make_payload(w, i), encrypt);
+                        if (saved)
+                            ++result.ok_count;
+                        else if (result.first_problem.empty())
+                            result.first_problem = saved.error().message;
+                    }
+                    ++writers_done;
+                });
+        }
+
+        for (int r = 0; r < READER_COUNT; ++r)
+        {
+            threads.emplace_back(
+                [&, r]
+                {
+                    while (!go)
+                        std::this_thread::yield();
+                    auto &result = reader_results[static_cast<std::size_t>(r)];
+                    while (writers_done < WRITER_COUNT)
+                    {
+                        const auto loaded = load<player_save>(path);
+                        if (loaded && is_consistent(*loaded))
+                            ++result.ok_count;
+                        else if (result.first_problem.empty())
+                            result.first_problem =
+                                loaded ? "torn payload: " + loaded->nickname : loaded.error().message;
+                    }
+                });
+        }
+
+        go = true;
+        for (auto &thread : threads)
+            thread.join();
+
+        for (const auto &result : writer_results)
+        {
+            EXPECT_EQ(result.ok_count, SAVES_PER_WRITER) << result.first_problem;
+            EXPECT_TRUE(result.first_problem.empty()) << result.first_problem;
+        }
+        for (const auto &result : reader_results)
+        {
+            EXPECT_GT(result.ok_count, 0);
+            EXPECT_TRUE(result.first_problem.empty()) << result.first_problem;
+        }
+
+        EXPECT_TRUE(temp_files(path).empty());
+        EXPECT_EQ(std::distance(std::filesystem::directory_iterator(dir.path()), std::filesystem::directory_iterator()),
+                  1);
+
+        const auto final_load = load<player_save>(path);
+        ASSERT_TRUE(final_load.has_value()) << final_load.error().message;
+        EXPECT_TRUE(is_consistent(*final_load));
+        EXPECT_LT(final_load->highscore / SEQUENCE_SPAN, WRITER_COUNT);
+        EXPECT_LT(final_load->highscore % SEQUENCE_SPAN, SAVES_PER_WRITER);
     }
 } // namespace
 
@@ -82,7 +188,7 @@ TEST_F(SaveLoadTests, PlainRoundTrip)
         const auto text = read_text(path);
         EXPECT_NE(text.find("\"nickname\""), std::string::npos);
         EXPECT_TRUE(nlohmann::json::accept(text));
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 }
 
@@ -156,7 +262,7 @@ TEST_F(SaveLoadTests, EncryptionDisabled)
         ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::encryption_failure));
         EXPECT_NE(result.error().message.find("DATACOE_ENABLE_ENCRYPTION"), std::string::npos);
         EXPECT_FALSE(std::filesystem::exists(path));
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 
     // Test 2: loading a file that has the encrypted prefix fails
@@ -297,29 +403,16 @@ TEST_F(SaveLoadTests, ErrorMapping)
 
 TEST_F(SaveLoadTests, FailedWriteKeepsExistingSave)
 {
-    std::error_code ec;
     const player_save original{"original", 1, {1, 2}};
 
-    // Test 1: the temp path is a directory, so the write fails and the original stays
-    {
-        const auto path = m_dir / "blocked_tmp.json";
-        expect_round_trip(path, original);
-
-        std::filesystem::create_directory(tmp_path(path), ec);
-        ASSERT_FALSE(ec) << ec.message();
-
-        expect_error(save(path, player_save{"new", 2, {}}), error_code::file_write_failure);
-        expect_loads(path, original);
-    }
-
-    // Test 2: serialization fails before the disk is touched
+    // Test 1: serialization fails before the disk is touched
     {
         const auto path = m_dir / "bad_utf8.json";
         expect_round_trip(path, original);
 
         expect_error(save(path, player_save{"\xff", 2, {}}), error_code::serialization_failure);
         expect_loads(path, original);
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 }
 
@@ -327,29 +420,16 @@ TEST_F(SaveLoadTests, FailedWriteKeepsExistingEncryptedSave)
 {
     if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
 
-    std::error_code ec;
     const player_save original{"original", 1, {1, 2}};
 
-    // Test 1: the temp path is a directory, so the write fails and the original stays
-    {
-        const auto path = m_dir / "blocked_tmp.sav";
-        expect_round_trip(path, original, true);
-
-        std::filesystem::create_directory(tmp_path(path), ec);
-        ASSERT_FALSE(ec) << ec.message();
-
-        expect_error(save(path, player_save{"new", 2, {}}, true), error_code::file_write_failure);
-        expect_loads(path, original);
-    }
-
-    // Test 2: serialization fails before the disk is touched
+    // Test 1: serialization fails before the disk is touched
     {
         const auto path = m_dir / "bad_utf8.sav";
         expect_round_trip(path, original, true);
 
         expect_error(save(path, player_save{"\xff", 2, {}}, true), error_code::serialization_failure);
         expect_loads(path, original);
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
 }
 
@@ -408,6 +488,22 @@ TEST_F(SaveLoadTests, UnloadableValueIsRejected)
         const auto loaded = load<measurement_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, good);
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_TRUE(temp_files(path).empty());
     }
+}
+
+//==============================================================================
+//                           Concurrent Save and Load
+//==============================================================================
+
+TEST_F(SaveLoadTests, ConcurrentSaveAndLoad)
+{
+    run_concurrent_save_and_load(m_dir, "concurrent.json", false);
+}
+
+TEST_F(SaveLoadTests, ConcurrentSaveAndLoadEncrypted)
+{
+    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+
+    run_concurrent_save_and_load(m_dir, "concurrent.sav", true);
 }

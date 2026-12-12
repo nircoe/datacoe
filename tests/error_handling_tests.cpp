@@ -142,7 +142,7 @@ TEST_F(ErrorHandlingTests, ReadOnlyTarget)
     const auto result = save(path, updated);
 
     expect_loads(path, result.has_value() ? updated : original);
-    EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+    EXPECT_TRUE(temp_files(path).empty());
 }
 
 TEST_F(ErrorHandlingTests, SaveWhileFileIsOpen)
@@ -165,31 +165,34 @@ TEST_F(ErrorHandlingTests, SaveWhileFileIsOpen)
         EXPECT_EQ(result.error().code, error_code::file_write_failure);
     }
     expect_loads(path, result.has_value() ? updated : original);
-    EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+    EXPECT_TRUE(temp_files(path).empty());
 }
 
 //==============================================================================
-//                                Interrupted Save
+//                                Stray Temp Files
 //==============================================================================
 
-TEST_F(ErrorHandlingTests, InterruptedSave)
+TEST_F(ErrorHandlingTests, StrayTempIgnored)
 {
     const player_save original{"original", 1, {1}};
     const player_save updated{"updated", 2, {2}};
 
-    // Test 1: leftover temp file with garbage, the original still loads and the next save cleans up
+    // Test 1: stray temp file with garbage, the original still loads and the stray stays
     {
         const auto path = m_dir / "leftover.sav";
+        auto stray = path;
         const auto saved = save(path, original);
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
-        write_text(tmp_path(path), "garbage from a crash");
+        stray += ".1234abcd0.datacoe.tmp";
+        write_text(stray, "garbage from a crash");
 
         expect_loads(path, original);
 
         const auto resaved = save(path, updated);
         ASSERT_TRUE(resaved.has_value()) << resaved.error().message;
         expect_loads(path, updated);
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_EQ(temp_files(path).size(), 1u);
+        EXPECT_TRUE(std::filesystem::exists(stray));
     }
 
     // Test 2: half-written temp file
@@ -199,13 +202,16 @@ TEST_F(ErrorHandlingTests, InterruptedSave)
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
 
         const auto text = read_text(path);
-        write_text(tmp_path(path), text.substr(0, text.size() / 2));
+        auto stray = path;
+        stray += ".1234abcd0.datacoe.tmp";
+        write_text(stray, text.substr(0, text.size() / 2));
 
         expect_loads(path, original);
 
         const auto resaved = save(path, updated);
         ASSERT_TRUE(resaved.has_value()) << resaved.error().message;
         expect_loads(path, updated);
-        EXPECT_FALSE(std::filesystem::exists(tmp_path(path)));
+        EXPECT_EQ(temp_files(path).size(), 1u);
+        EXPECT_TRUE(std::filesystem::exists(stray));
     }
 }
