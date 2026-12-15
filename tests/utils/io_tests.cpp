@@ -171,37 +171,35 @@ TEST_F(IoTests, ReadFile)
     expect_error(internal::read_file(std::filesystem::path(), LOAD), error_code::invalid_argument);
 }
 
-TEST_F(IoTests, ReadFileUnreadable)
+TEST_F(IoTests, ReadFileUnreadableFile)
 {
-    // Test 1: file without read permission
-    {
-        const auto path = m_dir / "locked.dat";
-        write_text(path, "data");
+    const auto path = m_dir / "locked.dat";
+    write_text(path, "data");
 
-        permission_guard guard(path, std::filesystem::perms::none);
-        if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
-        if (std::ifstream(path, std::ios::binary).is_open()) GTEST_SKIP() << "permissions are not enforced";
+    permission_guard guard(path, std::filesystem::perms::none);
+    if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
+    if (std::ifstream(path, std::ios::binary).is_open()) GTEST_SKIP() << "permissions are not enforced";
 
-        expect_error(internal::read_file(path, LOAD), error_code::file_read_failure);
-    }
+    expect_error(internal::read_file(path, LOAD), error_code::file_read_failure);
+}
 
-    // Test 2: file under a parent without search permission, so the status check fails
-    {
-        const auto dir = m_dir / "locked_dir";
-        std::error_code ec;
-        std::filesystem::create_directory(dir, ec);
-        ASSERT_FALSE(ec) << ec.message();
+// The parent has no search permission, so the status check fails
+TEST_F(IoTests, ReadFileUnsearchableParent)
+{
+    const auto dir = m_dir / "locked_dir";
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
+    ASSERT_FALSE(ec) << ec.message();
 
-        const auto path = dir / "save.dat";
-        write_text(path, "data");
+    const auto path = dir / "save.dat";
+    write_text(path, "data");
 
-        permission_guard guard(dir, std::filesystem::perms::none);
-        if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
-        static_cast<void>(std::filesystem::status(path, ec));
-        if (!ec) GTEST_SKIP() << "permissions are not enforced";
+    permission_guard guard(dir, std::filesystem::perms::none);
+    if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
+    static_cast<void>(std::filesystem::status(path, ec));
+    if (!ec) GTEST_SKIP() << "permissions are not enforced";
 
-        expect_error(internal::read_file(path, LOAD), error_code::file_read_failure);
-    }
+    expect_error(internal::read_file(path, LOAD), error_code::file_read_failure);
 }
 
 //==============================================================================
