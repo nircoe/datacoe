@@ -80,7 +80,7 @@ jobs:
       shell: bash
 
   coverage:
-    name: Linux GCC Coverage
+    name: Code Coverage
     runs-on: ubuntu-26.04
     if: github.event.pull_request.draft == false || github.event_name == 'push'
     permissions:
