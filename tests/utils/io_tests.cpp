@@ -202,6 +202,34 @@ TEST_F(IoTests, ReadFileUnsearchableParent)
     expect_error(internal::read_file(path, LOAD), error_code::file_read_failure);
 }
 
+// Linux reports these files with a size the read doesn't match
+TEST_F(IoTests, ReadFileSpecialFiles)
+{
+#ifdef __linux__
+    // Test 1: tellg fails on /proc/self/status
+    {
+        const std::filesystem::path path = "/proc/self/status";
+        if (!std::filesystem::exists(path)) GTEST_SKIP() << "no /proc";
+
+        const auto result = internal::read_file(path, LOAD);
+        if (result.has_value()) GTEST_SKIP() << "the size is reported correctly";
+        expect_error(result, error_code::file_read_failure);
+    }
+
+    // Test 2: the reported size is larger than what a read returns
+    {
+        const std::filesystem::path path = "/sys/devices/system/cpu/online";
+        if (!std::filesystem::exists(path)) GTEST_SKIP() << "no /sys cpu file";
+
+        const auto result = internal::read_file(path, LOAD);
+        if (result.has_value()) GTEST_SKIP() << "the size is reported correctly";
+        expect_error(result, error_code::file_read_failure);
+    }
+#else
+    GTEST_SKIP() << "Linux only";
+#endif
+}
+
 //==============================================================================
 //                                  write_file
 //==============================================================================
@@ -310,3 +338,18 @@ TEST_F(IoTests, WriteFileReadOnlyDirectory)
 
     EXPECT_FALSE(std::filesystem::exists(path, ec));
 }
+
+#ifndef _WIN32
+// The write goes past the file size limit, so closing the temp file fails
+TEST_F(IoTests, WriteFileSizeLimit)
+{
+    file_size_limit_guard guard(1024);
+    if (!guard.active()) GTEST_SKIP() << "could not lower the file size limit";
+
+    const auto path = m_dir / "big.json";
+    expect_error(internal::write_file(path, std::string(100 * 1024, 'x'), SAVE), error_code::file_write_failure);
+
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_TRUE(temp_files(path).empty());
+}
+#endif

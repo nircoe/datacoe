@@ -121,7 +121,7 @@ TEST_F(PathsTests, AcceptedGameNames)
     }
 
     // Test 2: close to a reserved name but not one
-    for (const std::string_view name : {"CONSOLE", "COM10", "COM", "LPT", "Nul2", "my.con"})
+    for (const std::string_view name : {"CONSOLE", "COM10", "COM", "LPT", "Nul2", "my.con", "COM-", "LPT_"})
     {
         const auto result = user_data_directory(name);
         ASSERT_TRUE(result.has_value()) << result.error().message;
@@ -155,7 +155,8 @@ TEST_F(PathsTests, RejectedGameNames)
     expect_rejected("");
 
     // Test 2: characters outside the allowed set
-    for (const std::string_view name : {"a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a\tb", "a\nb", "caf\xc3\xa9"})
+    for (const std::string_view name :
+         {"a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a\tb", "a\nb", "a@b", "a[b", "a{b", "caf\xc3\xa9"})
         expect_rejected(name);
     expect_rejected(std::string_view("a\0b", 3));
 

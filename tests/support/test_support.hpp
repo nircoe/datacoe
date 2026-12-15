@@ -3,6 +3,7 @@
 #include <datacoe/utils/error.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <csignal>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -17,6 +18,7 @@
 #ifdef _WIN32
     #include <process.h>
 #else
+    #include <sys/resource.h>
     #include <unistd.h>
 #endif
 
@@ -150,6 +152,45 @@ namespace test_utils
 
         const std::error_code &error() const noexcept { return m_ec; }
     };
+
+#ifndef _WIN32
+    // Caps the size of files this process can write and ignores SIGXFSZ, so a write past the cap fails
+    // instead of killing the process. Both are restored on scope exit. Declare it in the test body
+    class file_size_limit_guard
+    {
+        rlimit m_old{};
+        void (*m_old_handler)(int) = SIG_ERR;
+        bool m_active = false;
+
+    public:
+        explicit file_size_limit_guard(rlim_t limit)
+        {
+            if (getrlimit(RLIMIT_FSIZE, &m_old) != 0) return;
+
+            m_old_handler = std::signal(SIGXFSZ, SIG_IGN);
+            rlimit lowered = m_old;
+            lowered.rlim_cur = limit;
+            if (setrlimit(RLIMIT_FSIZE, &lowered) != 0)
+            {
+                std::signal(SIGXFSZ, m_old_handler);
+                return;
+            }
+            m_active = true;
+        }
+
+        file_size_limit_guard(const file_size_limit_guard &) = delete;
+        file_size_limit_guard &operator=(const file_size_limit_guard &) = delete;
+
+        ~file_size_limit_guard()
+        {
+            if (!m_active) return;
+            setrlimit(RLIMIT_FSIZE, &m_old);
+            std::signal(SIGXFSZ, m_old_handler);
+        }
+
+        bool active() const noexcept { return m_active; }
+    };
+#endif
 
     template <typename T>
     void expect_error(const std::expected<T, datacoe::error> &result, datacoe::error_code code)
