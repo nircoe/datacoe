@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -123,6 +124,31 @@ namespace test_utils
         const std::filesystem::path &path() const noexcept { return m_path; }
 
         std::filesystem::path operator/(const std::string &name) const { return m_path / name; }
+    };
+
+    // Sets the permissions of a path and gives the owner full access back on scope exit,
+    // so temp_dir can still remove it. Declare it in the test body, not in the fixture
+    class permission_guard
+    {
+        std::filesystem::path m_path;
+        std::error_code m_ec;
+
+    public:
+        permission_guard(std::filesystem::path path, std::filesystem::perms restricted) : m_path(std::move(path))
+        {
+            std::filesystem::permissions(m_path, restricted, m_ec);
+        }
+
+        permission_guard(const permission_guard &) = delete;
+        permission_guard &operator=(const permission_guard &) = delete;
+
+        ~permission_guard()
+        {
+            std::error_code ec;
+            std::filesystem::permissions(m_path, std::filesystem::perms::owner_all, ec);
+        }
+
+        const std::error_code &error() const noexcept { return m_ec; }
     };
 
     template <typename T>
