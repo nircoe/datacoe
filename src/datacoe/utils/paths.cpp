@@ -1,3 +1,4 @@
+#include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/io.hpp>
 #include <datacoe/utils/paths.hpp>
 #include <datacoe_config.hpp>
@@ -137,6 +138,7 @@ namespace datacoe
             while ((status = getpwuid_r(getuid(), &entry, buffer.data(), buffer.size(), &result)) == ERANGE)
                 buffer.resize(buffer.size() * 2);
 
+            if (internal::should_fail(internal::fail_point::home_lookup)) status = EIO;
             if (status != 0 || !result || !result->pw_dir) return {};
 
             return result->pw_dir;
@@ -203,7 +205,7 @@ namespace datacoe
                    buffer.size())
                 buffer.resize(buffer.size() * 2);
 
-            if (length == 0)
+            if (length == 0 || internal::should_fail(internal::fail_point::executable_path))
                 return std::unexpected(internal::make_error(
                     error_code::path_resolution_failure,
                     std::format("{}: could not find the executable, error {}", method, GetLastError())));
@@ -225,6 +227,8 @@ namespace datacoe
         #endif
             std::error_code ec;
             const auto executable = std::filesystem::canonical(executable_link, ec);
+            if (internal::should_fail(internal::fail_point::executable_path))
+                ec = std::make_error_code(std::errc::io_error);
             if (ec)
                 return std::unexpected(
                     internal::make_error(error_code::path_resolution_failure,

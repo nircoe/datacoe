@@ -17,6 +17,28 @@ namespace
 {
     constexpr std::string_view SAVE = "datacoe::save()";
     constexpr std::string_view LOAD = "datacoe::load()";
+
+    // Puts the current directory back on scope exit
+    class current_path_guard
+    {
+        std::filesystem::path m_old = std::filesystem::current_path();
+
+    public:
+        explicit current_path_guard(const std::filesystem::path &path)
+        {
+            std::error_code ec;
+            std::filesystem::current_path(path, ec);
+        }
+
+        current_path_guard(const current_path_guard &) = delete;
+        current_path_guard &operator=(const current_path_guard &) = delete;
+
+        ~current_path_guard()
+        {
+            std::error_code ec;
+            std::filesystem::current_path(m_old, ec);
+        }
+    };
 } // namespace
 
 //==============================================================================
@@ -353,3 +375,94 @@ TEST_F(IoTests, WriteFileSizeLimit)
     EXPECT_TRUE(temp_files(path).empty());
 }
 #endif
+
+//==============================================================================
+//                                 Fail points
+//==============================================================================
+
+TEST_F(IoTests, EncryptDecryptFailPoints)
+{
+    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+
+    // Test 1: encrypt fails
+    {
+        const fail_point_guard guard(internal::fail_point::encrypt);
+        expect_error(internal::encrypt("text", SAVE), error_code::encryption_failure);
+    }
+
+    // Test 2: decrypt fails on a valid encrypted text
+    {
+        const fail_point_guard guard(internal::fail_point::decrypt);
+        expect_error(internal::decrypt(GOLDEN_ENCRYPTED_SAVE, LOAD), error_code::decryption_failure);
+    }
+
+    // Test 3: both work again once the guards are gone
+    {
+        const auto encrypted = internal::encrypt("text", SAVE);
+        ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
+        EXPECT_TRUE(internal::decrypt(*encrypted, LOAD).has_value());
+    }
+}
+
+TEST_F(IoTests, ReadWriteExceptions)
+{
+    const auto path = m_dir / "save.json";
+    write_text(path, "old");
+
+    // Test 1: an exception in read_file is an error
+    {
+        const fail_point_guard guard(internal::fail_point::read_file);
+        expect_error(internal::read_file(path, LOAD), error_code::file_read_failure);
+    }
+
+    // Test 2: an exception in write_file is an error and the old file stays
+    {
+        const fail_point_guard guard(internal::fail_point::write_file);
+        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
+
+        EXPECT_EQ(read_text(path), "old");
+        EXPECT_TRUE(temp_files(path).empty());
+    }
+
+    // Test 3: an exception in path_text gives a placeholder
+    {
+        const fail_point_guard guard(internal::fail_point::path_text);
+        EXPECT_EQ(internal::path_text(path), "<unprintable>");
+    }
+    EXPECT_EQ(internal::path_text(path), path.string());
+}
+
+TEST_F(IoTests, WriteFileRemoveTempFailure)
+{
+    // Test 1: the target is a directory so the rename fails, the temp file can't be removed. Still the write error
+    {
+        const auto path = m_dir / "blocked_target.json";
+        std::error_code ec;
+        std::filesystem::create_directory(path, ec);
+        ASSERT_FALSE(ec) << ec.message();
+
+        {
+            const fail_point_guard guard(internal::fail_point::remove_temp);
+            expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
+        }
+
+        const auto stray = temp_files(path);
+        EXPECT_EQ(stray.size(), 1u);
+        for (const auto &file : stray)
+            std::filesystem::remove(file, ec);
+    }
+}
+
+TEST_F(IoTests, WriteFileBareFileName)
+{
+    // Test 1: no folder in the path, the file lands in the current directory
+    {
+        const current_path_guard guard(m_dir.path());
+
+        const auto result = internal::write_file("bare.json", "data", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+
+        EXPECT_EQ(read_text(m_dir / "bare.json"), "data");
+        EXPECT_TRUE(temp_files(m_dir / "bare.json").empty());
+    }
+}

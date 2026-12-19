@@ -1,6 +1,7 @@
 #pragma once
 
 #include <datacoe/utils/error.hpp>
+#include <datacoe/utils/fail_point.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <csignal>
@@ -151,6 +152,23 @@ namespace test_utils
         }
 
         const std::error_code &error() const noexcept { return m_ec; }
+    };
+
+    // Turns a fail point on for the scope. Declare it in the test body, not in the fixture
+    class fail_point_guard
+    {
+        datacoe::internal::fail_point m_point;
+
+    public:
+        explicit fail_point_guard(datacoe::internal::fail_point point) : m_point(point)
+        {
+            datacoe::internal::set_fail_point(m_point, true);
+        }
+
+        fail_point_guard(const fail_point_guard &) = delete;
+        fail_point_guard &operator=(const fail_point_guard &) = delete;
+
+        ~fail_point_guard() { datacoe::internal::set_fail_point(m_point, false); }
     };
 
 #ifndef _WIN32
