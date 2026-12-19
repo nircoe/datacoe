@@ -435,6 +435,33 @@ TEST_F(SaveLoadTests, FailedWriteKeepsExistingEncryptedSave)
 }
 
 //==============================================================================
+//                       Encryption failures keep the old save
+//==============================================================================
+
+TEST_F(SaveLoadTests, EncryptionFailPoints)
+{
+    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+
+    const player_save original{"original", 1, {1, 2}};
+    const auto path = m_dir / "save.sav";
+    expect_round_trip(path, original, true);
+
+    // Test 1: save fails to encrypt and the earlier save stays
+    {
+        const fail_point_guard guard(internal::fail_point::encrypt);
+        expect_error(save(path, player_save{"new", 2, {}}, true), error_code::encryption_failure);
+    }
+    expect_loads(path, original);
+    EXPECT_TRUE(temp_files(path).empty());
+
+    // Test 2: load fails to decrypt
+    {
+        const fail_point_guard guard(internal::fail_point::decrypt);
+        expect_error(load<player_save>(path), error_code::decryption_failure);
+    }
+}
+
+//==============================================================================
 //                              Symlinked Directory
 //==============================================================================
 

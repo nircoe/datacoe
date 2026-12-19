@@ -1,3 +1,4 @@
+#include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/io.hpp>
 #include <datacoe_config.hpp>
 #include <algorithm>
@@ -202,7 +203,10 @@ namespace datacoe
             void remove_temp(const std::filesystem::path &tmp, std::string_view method)
             {
                 std::error_code ec;
-                std::filesystem::remove(tmp, ec);
+                if (should_fail(fail_point::remove_temp))
+                    ec = std::make_error_code(std::errc::io_error);
+                else
+                    std::filesystem::remove(tmp, ec);
                 if (ec)
                     logcoe::warning(
                         std::format("{}: could not remove temp file {}: {}", method, path_text(tmp), ec.message()));
@@ -243,6 +247,7 @@ namespace datacoe
         {
             try
             {
+                throw_if_failing(fail_point::path_text);
                 const auto text = path.u8string();
                 return std::string(text.begin(), text.end());
             }
@@ -262,6 +267,7 @@ namespace datacoe
         {
             try
             {
+                throw_if_failing(fail_point::encrypt);
                 CryptoPP::AutoSeededRandomPool rng;
                 CryptoPP::byte iv[CryptoPP::AES::BLOCKSIZE];
                 rng.GenerateBlock(iv, CryptoPP::AES::BLOCKSIZE);
@@ -294,6 +300,7 @@ namespace datacoe
         {
             try
             {
+                throw_if_failing(fail_point::decrypt);
                 if (!file_contents.starts_with(ENCRYPTION_PREFIX))
                     return std::unexpected(make_error(error_code::decryption_failure,
                                                       std::format("{}: missing encryption prefix", method)));
@@ -349,6 +356,7 @@ namespace datacoe
         {
             try
             {
+                throw_if_failing(fail_point::read_file);
 #if defined(_WIN32)
                 return read_shared(path, method);
 #else
@@ -396,6 +404,7 @@ namespace datacoe
         {
             try
             {
+                throw_if_failing(fail_point::write_file);
                 const auto filename = path.filename();
                 if (filename.empty() || filename == "." || filename == "..")
                     return std::unexpected(

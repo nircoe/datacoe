@@ -3,6 +3,7 @@
 
 #define DATACOE_ENABLE_ENCRYPTION @DATACOE_ENABLE_ENCRYPTION@
 #define DATACOE_USE_LOGCOE @DATACOE_USE_LOGCOE@
+#define DATACOE_ENABLE_FAIL_POINTS @DATACOE_ENABLE_FAIL_POINTS@
 
 // No-op logcoe so log calls compile without #if guards when logcoe is off
 #if !DATACOE_USE_LOGCOE && !defined(LOGCOE_STUBS)
