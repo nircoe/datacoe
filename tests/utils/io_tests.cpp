@@ -22,13 +22,10 @@ namespace
     class current_path_guard
     {
         std::filesystem::path m_old = std::filesystem::current_path();
+        std::error_code m_ec;
 
     public:
-        explicit current_path_guard(const std::filesystem::path &path)
-        {
-            std::error_code ec;
-            std::filesystem::current_path(path, ec);
-        }
+        explicit current_path_guard(const std::filesystem::path &path) { std::filesystem::current_path(path, m_ec); }
 
         current_path_guard(const current_path_guard &) = delete;
         current_path_guard &operator=(const current_path_guard &) = delete;
@@ -38,6 +35,8 @@ namespace
             std::error_code ec;
             std::filesystem::current_path(m_old, ec);
         }
+
+        const std::error_code &error() const noexcept { return m_ec; }
     };
 } // namespace
 
@@ -225,28 +224,29 @@ TEST_F(IoTests, ReadFileUnsearchableParent)
 }
 
 // Linux reports these files with a size the read doesn't match
-TEST_F(IoTests, ReadFileSpecialFiles)
+TEST_F(IoTests, ReadFileTellgFails)
 {
 #ifdef __linux__
-    // Test 1: tellg fails on /proc/self/status
-    {
-        const std::filesystem::path path = "/proc/self/status";
-        if (!std::filesystem::exists(path)) GTEST_SKIP() << "no /proc";
+    const std::filesystem::path path = "/proc/self/status";
+    if (!std::filesystem::exists(path)) GTEST_SKIP() << "no /proc";
 
-        const auto result = internal::read_file(path, LOAD);
-        if (result.has_value()) GTEST_SKIP() << "the size is reported correctly";
-        expect_error(result, error_code::file_read_failure);
-    }
+    const auto result = internal::read_file(path, LOAD);
+    if (result.has_value()) GTEST_SKIP() << "the size is reported correctly";
+    expect_error(result, error_code::file_read_failure);
+#else
+    GTEST_SKIP() << "Linux only";
+#endif
+}
 
-    // Test 2: the reported size is larger than what a read returns
-    {
-        const std::filesystem::path path = "/sys/devices/system/cpu/online";
-        if (!std::filesystem::exists(path)) GTEST_SKIP() << "no /sys cpu file";
+TEST_F(IoTests, ReadFileShorterThanReportedSize)
+{
+#ifdef __linux__
+    const std::filesystem::path path = "/sys/devices/system/cpu/online";
+    if (!std::filesystem::exists(path)) GTEST_SKIP() << "no /sys cpu file";
 
-        const auto result = internal::read_file(path, LOAD);
-        if (result.has_value()) GTEST_SKIP() << "the size is reported correctly";
-        expect_error(result, error_code::file_read_failure);
-    }
+    const auto result = internal::read_file(path, LOAD);
+    if (result.has_value()) GTEST_SKIP() << "the size is reported correctly";
+    expect_error(result, error_code::file_read_failure);
 #else
     GTEST_SKIP() << "Linux only";
 #endif
@@ -458,6 +458,7 @@ TEST_F(IoTests, WriteFileBareFileName)
     // Test 1: no folder in the path, the file lands in the current directory
     {
         const current_path_guard guard(m_dir.path());
+        if (guard.error()) GTEST_SKIP() << "could not change directory: " << guard.error().message();
 
         const auto result = internal::write_file("bare.json", "data", SAVE);
         ASSERT_TRUE(result.has_value()) << result.error().message;
