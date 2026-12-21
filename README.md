@@ -110,7 +110,8 @@ set(DATACOE_USE_LOGCOE ON)
   encrypted file by itself. With it OFF, asking for encryption returns `encryption_failure`. The key is fixed in the
   source, so this keeps casual editing out and is not secure.
 - `DATACOE_USE_LOGCOE` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe). With it OFF, log
-  calls compile to nothing. Your game calls `logcoe::initialize()`, datacoe never does.
+  calls compile to nothing. Your game calls `logcoe::initialize()`, datacoe never does. If your game uses logcoe
+  itself, turn it ON, see [Dependencies](docs/ARCHITECTURE.md#dependencies).
 
 ## Features
 

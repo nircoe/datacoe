@@ -21,10 +21,10 @@ CMake options:
 
 | Option | Default | Effect |
 |---|---|---|
-| `DATACOE_ENABLE_ENCRYPTION` | `OFF` | Fetches and links CryptoPP for real AES. OFF makes encrypt and decrypt stubs that fail |
+| `DATACOE_ENABLE_ENCRYPTION` | `OFF` | Links CryptoPP for real AES. OFF makes `encrypt` and `decrypt` failing stubs |
 | `DATACOE_USE_LOGCOE` | `OFF` | Fetches and links logcoe. OFF gives no-op `logcoe` stubs from `datacoe_config.hpp` |
 | `DATACOE_BUILD_TESTS` | `OFF` | Fetches testcoe (which pulls in Google Test) and builds `tests/` |
-| `DATACOE_BUILD_INDIVIDUAL_TESTS` | `OFF` | Also builds one executable per test file |
+| `DATACOE_BUILD_INDIVIDUAL_TESTS` | `OFF` | With `DATACOE_BUILD_TESTS=ON`, also builds one executable per test file |
 
 Both `src` and `tests` build with `-Werror -Wall -Wextra -Wpedantic` (GCC and Clang) or `/W4 /WX` (MSVC), so a
 warning fails the build.
