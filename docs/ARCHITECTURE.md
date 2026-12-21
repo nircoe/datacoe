@@ -254,3 +254,7 @@ build fails. The `DEBUG` and `ERROR` enumerators in logcoe `v0.1.1` (and in the 
 - **Header-only templates over a small compiled layer**: `save` and `load` are templates over your type. The
   platform and CryptoPP code stays in `io.cpp` and `paths.cpp`, so your game does not include `windows.h` or
   CryptoPP headers.
+- **A fail point seam for tests**: `fail_point.hpp` lets tests force failures that the OS and CryptoPP never
+  produce, such as a failed write or a missing home folder. It is compiled in only when
+  `DATACOE_ENABLE_FAIL_POINTS` is 1, which `DATACOE_BUILD_TESTS` sets. In every other build each check is a
+  constant false, so the library you ship carries no test hooks.

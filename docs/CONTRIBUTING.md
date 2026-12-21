@@ -82,6 +82,31 @@ git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run -Werror
 
 Workflow jobs skip draft PRs. They run on push and on PRs that are ready for review.
 
+## Coverage
+
+The `Code Coverage` job in `ci-linux.yml` reports test coverage on every push and every PR that is ready for review.
+
+### Job setup
+- Linux, GCC, Debug build with `--coverage`, encryption ON and logcoe ON, then `./tests/datacoe_tests`
+- gcovr 8.9 reads the results. It counts only files under `src/` and `include/`, so tests and fetched
+  dependencies stay out
+- Throw branches are excluded from the branch count (`--exclude-throw-branches`)
+- Failure paths that the OS and CryptoPP never produce are reached through the `fail_point` test seam
+
+### Floors
+- The job fails if lines drop below 98%, functions below 100% or branches below 86%
+- To change a floor, edit `--fail-under-line`, `--fail-under-function` or `--fail-under-branch` in the gcovr step
+- When the job fails, the summary, the HTML report and the PR comment are still published first
+
+### Reading the results
+- Open the job on the PR checks page. The job summary has a table with line, function and branch coverage for
+  each file
+- The PR gets one comment with the three totals and a link to the full report. It is updated on each push
+- The full report is one HTML file attached to the run as an artifact. It shows which lines and branches no test
+  reaches
+- PRs from forks and from Dependabot get no comment, because their token is read only. The job summary and the
+  artifact are still there
+
 ## Making Changes
 
 ### Code Style
@@ -94,6 +119,9 @@ Workflow jobs skip draft PRs. They run on push and on PRs that are ready for rev
 - Add tests for new behavior. Shared helpers and test-local `saveable` structs live in
   `tests/support/test_support.hpp`
 - Put a test in the file that matches the code it covers (`save_load_tests`, `paths_tests` and so on)
+- To test a failure the OS or CryptoPP never produces, declare a `fail_point_guard` from
+  `tests/support/test_support.hpp` in the test body, for example
+  `fail_point_guard guard(datacoe::internal::fail_point::write_file);`. The point stays on until the end of the scope
 
 ### Pull Request Process
 
