@@ -1,8 +1,10 @@
 #pragma once
 
 #include <datacoe/utils/error.hpp>
+#include <datacoe/utils/fail_point.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <csignal>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -11,11 +13,13 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
     #include <process.h>
 #else
+    #include <sys/resource.h>
     #include <unistd.h>
 #endif
 
@@ -124,6 +128,87 @@ namespace test_utils
 
         std::filesystem::path operator/(const std::string &name) const { return m_path / name; }
     };
+
+    // Sets the permissions of a path and gives the owner full access back on scope exit,
+    // so temp_dir can still remove it. Declare it in the test body, not in the fixture
+    class permission_guard
+    {
+        std::filesystem::path m_path;
+        std::error_code m_ec;
+
+    public:
+        permission_guard(std::filesystem::path path, std::filesystem::perms restricted) : m_path(std::move(path))
+        {
+            std::filesystem::permissions(m_path, restricted, m_ec);
+        }
+
+        permission_guard(const permission_guard &) = delete;
+        permission_guard &operator=(const permission_guard &) = delete;
+
+        ~permission_guard()
+        {
+            std::error_code ec;
+            std::filesystem::permissions(m_path, std::filesystem::perms::owner_all, ec);
+        }
+
+        const std::error_code &error() const noexcept { return m_ec; }
+    };
+
+    // Turns a fail point on for the scope. Declare it in the test body, not in the fixture
+    class fail_point_guard
+    {
+        datacoe::internal::fail_point m_point;
+
+    public:
+        explicit fail_point_guard(datacoe::internal::fail_point point) : m_point(point)
+        {
+            datacoe::internal::set_fail_point(m_point, true);
+        }
+
+        fail_point_guard(const fail_point_guard &) = delete;
+        fail_point_guard &operator=(const fail_point_guard &) = delete;
+
+        ~fail_point_guard() { datacoe::internal::set_fail_point(m_point, false); }
+    };
+
+#ifndef _WIN32
+    // Caps the size of files this process can write and ignores SIGXFSZ, so a write past the cap fails
+    // instead of killing the process. Both are restored on scope exit. Declare it in the test body
+    class file_size_limit_guard
+    {
+        rlimit m_old{};
+        void (*m_old_handler)(int) = SIG_ERR;
+        bool m_active = false;
+
+    public:
+        explicit file_size_limit_guard(rlim_t limit)
+        {
+            if (getrlimit(RLIMIT_FSIZE, &m_old) != 0) return;
+
+            m_old_handler = std::signal(SIGXFSZ, SIG_IGN);
+            rlimit lowered = m_old;
+            lowered.rlim_cur = limit;
+            if (setrlimit(RLIMIT_FSIZE, &lowered) != 0)
+            {
+                std::signal(SIGXFSZ, m_old_handler);
+                return;
+            }
+            m_active = true;
+        }
+
+        file_size_limit_guard(const file_size_limit_guard &) = delete;
+        file_size_limit_guard &operator=(const file_size_limit_guard &) = delete;
+
+        ~file_size_limit_guard()
+        {
+            if (!m_active) return;
+            setrlimit(RLIMIT_FSIZE, &m_old);
+            std::signal(SIGXFSZ, m_old_handler);
+        }
+
+        bool active() const noexcept { return m_active; }
+    };
+#endif
 
     template <typename T>
     void expect_error(const std::expected<T, datacoe::error> &result, datacoe::error_code code)

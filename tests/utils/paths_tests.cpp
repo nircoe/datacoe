@@ -121,7 +121,7 @@ TEST_F(PathsTests, AcceptedGameNames)
     }
 
     // Test 2: close to a reserved name but not one
-    for (const std::string_view name : {"CONSOLE", "COM10", "COM", "LPT", "Nul2", "my.con"})
+    for (const std::string_view name : {"CONSOLE", "COM10", "COM", "LPT", "Nul2", "my.con", "COM-", "LPT_"})
     {
         const auto result = user_data_directory(name);
         ASSERT_TRUE(result.has_value()) << result.error().message;
@@ -155,7 +155,8 @@ TEST_F(PathsTests, RejectedGameNames)
     expect_rejected("");
 
     // Test 2: characters outside the allowed set
-    for (const std::string_view name : {"a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a\tb", "a\nb", "caf\xc3\xa9"})
+    for (const std::string_view name :
+         {"a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a\tb", "a\nb", "a@b", "a[b", "a{b", "caf\xc3\xa9"})
         expect_rejected(name);
     expect_rejected(std::string_view("a\0b", 3));
 
@@ -259,6 +260,20 @@ TEST_F(PathsTests, OsLookup)
     expect_absolute("relative/dir");
 }
 
+#ifndef _WIN32
+TEST_F(PathsTests, HomeLookupFailure)
+{
+    // Test 1: no HOME, no XDG_DATA_HOME and the passwd lookup fails
+    {
+        const env_guard data_home("XDG_DATA_HOME", std::nullopt);
+        const env_guard home("HOME", std::nullopt);
+        const fail_point_guard guard(internal::fail_point::home_lookup);
+
+        expect_error(user_data_directory("Game"), error_code::path_resolution_failure);
+    }
+}
+#endif
+
 //==============================================================================
 //                            executable_directory
 //==============================================================================
@@ -334,4 +349,20 @@ TEST_F(PathsTests, ResolvePath)
         ASSERT_FALSE(result.has_value());
         EXPECT_TRUE(result.error().message.starts_with("datacoe::resolve_path()"));
     }
+}
+
+//==============================================================================
+//                           executable path failure
+//==============================================================================
+
+TEST_F(PathsTests, ExecutablePathFailure)
+{
+    const fail_point_guard guard(internal::fail_point::executable_path);
+
+    // Test 1: executable_directory
+    expect_error(executable_directory(), error_code::path_resolution_failure);
+
+    // Test 2: resolve_path, with a plain path and with a path that normalizes to "."
+    expect_error(resolve_path("a/b"), error_code::path_resolution_failure);
+    expect_error(resolve_path("."), error_code::path_resolution_failure);
 }
