@@ -110,16 +110,16 @@ int main()
 Both are CMake options, set before `FetchContent_MakeAvailable`:
 
 ```cmake
-set(DATACOE_ENABLE_ENCRYPTION ON)
-set(DATACOE_USE_LOGCOE ON)
+set(DATACOE_ENCRYPTION ON)
+set(DATACOE_LOGGING ON)
 ```
 
-- `DATACOE_ENABLE_ENCRYPTION` (default `OFF`): builds [CryptoPP](https://github.com/weidai11/cryptopp) and turns on
+- `DATACOE_ENCRYPTION` (default `OFF`): builds [CryptoPP](https://github.com/weidai11/cryptopp) and turns on
   `save(path, data, true)`.\
   `load` detects an encrypted file by itself.\
   With it OFF, asking for encryption returns `encryption_failure`.\
   The key is fixed in the source, so this keeps casual editing out and is not secure.
-- `DATACOE_USE_LOGCOE` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
+- `DATACOE_LOGGING` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
   With it OFF, nothing is logged.\
   Your game calls `logcoe::initialize()`, datacoe never does.\
   If your game uses [logcoe](https://github.com/nircoe/logcoe) itself, turn it ON, see

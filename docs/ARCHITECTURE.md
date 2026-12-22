@@ -101,7 +101,7 @@ A symlinked directory works.
 Encryption is AES-128 in CBC mode through [CryptoPP].\
 The file is `DATACOE_ENCRYPTED` followed by the Base64 of the random IV and the ciphertext.\
 The key is hardcoded in `io.cpp`, so this keeps casual editing out, it is not secure.\
-With `DATACOE_ENABLE_ENCRYPTION` OFF, [CryptoPP] is not built, and
+With `DATACOE_ENCRYPTION` OFF, [CryptoPP] is not built, and
 `encrypt` and `decrypt` return `encryption_failure` and `decryption_failure`.
 
 ### Save location helpers (include/datacoe/utils/paths.hpp)
@@ -170,18 +170,18 @@ All dependencies are fetched with `FetchContent` at configure time, from files i
 | Dependency | File | Version | When |
 |---|---|---|---|
 | [nlohmann/json] | `cmake/json.cmake` | `v3.11.3` | always |
-| [CryptoPP] ([cryptopp-cmake]) | `cmake/cryptopp.cmake` | `CRYPTOPP_8_9_0` | `DATACOE_ENABLE_ENCRYPTION=ON` |
-| [logcoe] | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_USE_LOGCOE=ON` |
+| [CryptoPP] ([cryptopp-cmake]) | `cmake/cryptopp.cmake` | `CRYPTOPP_8_9_0` | `DATACOE_ENCRYPTION=ON` |
+| [logcoe] | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
 | [testcoe] (and [Google Test]) | `cmake/testcoe.cmake` | `v0.3.0` | `DATACOE_BUILD_TESTS=ON` |
 
 A dependency is not fetched again if its target already exists (`nlohmann_json::nlohmann_json`, `cryptopp`, `logcoe`,
 `testcoe`).\
 To use your own copy, fetch it before datacoe.
 
-`datacoe_config.hpp`, generated into the build directory, carries the `DATACOE_ENABLE_ENCRYPTION` and
-`DATACOE_USE_LOGCOE` macros (`0` or `1`).
+`datacoe_config.hpp`, generated into the build directory, carries the `DATACOE_ENCRYPTION` and
+`DATACOE_LOGGING` macros (`0` or `1`).
 
-If your game uses [logcoe] itself, turn `DATACOE_USE_LOGCOE` ON, or the build fails.\
+If your game uses [logcoe] itself, turn `DATACOE_LOGGING` ON, or the build fails.\
 The `DEBUG` and `ERROR` enumerators in [logcoe] `v0.1.1`
 (and in the stubs) also break the build after `<windows.h>` or with `-DDEBUG`.
 
