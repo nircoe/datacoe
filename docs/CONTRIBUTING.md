@@ -73,7 +73,7 @@ Jobs skip draft PRs.
 
 ## Coverage
 
-The `Code Coverage` job in `ci-linux.yml` runs on every push and on PRs that are ready for review.
+The `Code Coverage` job in `ci-linux.yml` runs on pushes to `main` and on PRs that are ready for review.
 - Linux, GCC, Debug build with `--coverage`, encryption ON and [logcoe] ON
 - gcovr counts only `src/` and `include/`, and leaves out throw branches
 - The job fails below 98% lines, 100% functions or 86% branches
