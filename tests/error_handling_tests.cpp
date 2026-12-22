@@ -86,7 +86,7 @@ TEST_F(ErrorHandlingTests, CorruptFiles)
 
 TEST_F(ErrorHandlingTests, CorruptEncryptedFiles)
 {
-    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     // Test 1: cut in the middle of the base64 text
     {

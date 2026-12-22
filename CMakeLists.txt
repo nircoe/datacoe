@@ -9,9 +9,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(FetchContent)
 include(cmake/datacoe_config.cmake)
 
-option(DATACOE_BUILD_TESTS "Build the datacoe test suite" OFF)
-option(DATACOE_ENABLE_ENCRYPTION "Build datacoe with CryptoPP encryption support" OFF)
-option(DATACOE_USE_LOGCOE "Build datacoe with logcoe logging" OFF)
+option(DATACOE_BUILD_TESTS "Build the datacoe test suite (testcoe)" OFF)
+option(DATACOE_ENCRYPTION "Support encrypted save files using CryptoPP" OFF)
+option(DATACOE_LOGGING "Log through logcoe" OFF)
 
 datacoe_fetch_cryptopp()
 datacoe_fetch_logcoe()

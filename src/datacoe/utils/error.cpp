@@ -4,7 +4,7 @@
 #include <string>
 #include <utility>
 
-#if DATACOE_USE_LOGCOE
+#if DATACOE_LOGGING
     #include <logcoe.hpp>
 #endif
 

@@ -74,7 +74,7 @@ TEST_F(IoTests, IsEncrypted)
 
 TEST_F(IoTests, IsEncryptedOnEncryptOutput)
 {
-    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     // Test 1: output of encrypt()
     {
@@ -90,7 +90,7 @@ TEST_F(IoTests, IsEncryptedOnEncryptOutput)
 
 TEST_F(IoTests, EncryptDecrypt)
 {
-    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     // Test 1: round trip for different kinds of text
     {
@@ -144,7 +144,7 @@ TEST_F(IoTests, EncryptDecrypt)
 
 TEST_F(IoTests, GoldenOldSave)
 {
-    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     // Test 1: a save from the first datacoe format still decrypts
     const auto decrypted = internal::decrypt(GOLDEN_ENCRYPTED_SAVE, LOAD);
@@ -382,7 +382,7 @@ TEST_F(IoTests, WriteFileSizeLimit)
 
 TEST_F(IoTests, EncryptDecryptFailPoints)
 {
-    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     // Test 1: encrypt fails
     {

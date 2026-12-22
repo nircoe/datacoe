@@ -17,8 +17,8 @@ jobs:
         -DCMAKE_C_COMPILER_LAUNCHER=ccache
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
         -DCMAKE_BUILD_TYPE=Release
-        -DDATACOE_ENABLE_ENCRYPTION=ON
-        -DDATACOE_USE_LOGCOE=ON
+        -DDATACOE_ENCRYPTION=ON
+        -DDATACOE_LOGGING=ON
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +27,7 @@ jobs:
           - name: "Linux GCC"
             compiler: gcc
             cmake-generator: 'Ninja'
-            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDATACOE_USE_LOGCOE=OFF'
+            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDATACOE_LOGGING=OFF'
 
           # libstdc++'s <expected> is incompatible with Clang, so this job builds with libc++
           - name: "Linux Clang"
@@ -106,7 +106,7 @@ jobs:
         cmake -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DDATACOE_ENABLE_ENCRYPTION=ON -DDATACOE_USE_LOGCOE=ON -DDATACOE_BUILD_TESTS=ON
+            -DDATACOE_ENCRYPTION=ON -DDATACOE_LOGGING=ON -DDATACOE_BUILD_TESTS=ON
       shell: bash
 
     - name: Build

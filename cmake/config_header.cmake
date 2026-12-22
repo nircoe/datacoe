@@ -3,9 +3,9 @@ function(datacoe_generate_config_header)
     set(DATACOE_CONFIG_DIR ${DATACOE_CONFIG_DIR} PARENT_SCOPE)
 
     if(DATACOE_BUILD_TESTS)
-        set(DATACOE_ENABLE_FAIL_POINTS 1)
+        set(DATACOE_FAIL_POINTS 1)
     else()
-        set(DATACOE_ENABLE_FAIL_POINTS 0)
+        set(DATACOE_FAIL_POINTS 0)
     endif()
 
     configure_file(
