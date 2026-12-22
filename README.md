@@ -27,9 +27,9 @@ You define a struct, add one macro, and `save` and `load` do the rest:
 
 Fetched with FetchContent at configure time, so configuring needs network access.
 
-- [nlohmann/json](https://github.com/nlohmann/json)
-- [CryptoPP](https://github.com/weidai11/cryptopp), only with encryption on
-- [logcoe](https://github.com/nircoe/logcoe), only with logging on
+- [nlohmann/json](https://github.com/nlohmann/json): JSON parsing and serialization
+- [CryptoPP](https://github.com/weidai11/cryptopp): AES encryption, only with encryption on
+- [logcoe](https://github.com/nircoe/logcoe): logging, only with logging on
 
 ## Quick Start
 
