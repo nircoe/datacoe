@@ -50,14 +50,12 @@ Rules for your own data:
 - A struct derived from a saveable struct needs its own macro call.\
   Otherwise the base's functions are found and the derived members are silently not saved.
 - Number conversion is as lenient as [nlohmann]'s.\
-  A hand-edited `12.9` loads as `12`, `true` as `1`, and out-of-range numbers are undefined behavior.\
+  A hand-edited `12.9` loads as `12`, `true` as `1`, and out-of-range numbers are not rejected.\
   For strict loading, write your own `from_json`.
 - To store several types, compose them into one struct (each nested struct needs its own macro call and a default
   constructor) or use one file per concern.
 
 ### save and load (include/datacoe/save_load.hpp)
-
-These two templates are the public API.
 
 - `save` converts its own JSON text back to `T` before writing.\
   NaN and Inf floats dump as `null` and binary values as an object, so such a save would write fine and never load.\
@@ -82,7 +80,7 @@ The whole library uses one error type.\
 | `deserialization_failure` | `load`, the JSON does not convert to `T` |
 | `serialization_failure` | `save`, `T` does not convert to JSON and back |
 | `encryption_failure`, `decryption_failure` | AES, or the OFF stubs |
-| `invalid_argument` | an empty path, a bad game name, a path outside the executable folder |
+| `invalid_argument` | an empty path or one with no file name, a bad game name, a path outside the executable folder |
 | `path_resolution_failure`, `unsupported_platform` | the save location helpers |
 
 `file_not_found` logs at debug level because a first launch has no save.\
@@ -90,8 +88,7 @@ Every other error logs at error level.
 
 ### I/O and AES layer (include/datacoe/utils/io.hpp)
 
-This layer reads the file, writes it crash-safe and runs AES.\
-It lives in `datacoe::internal` and is not public API.
+This layer lives in `datacoe::internal` and is not public API.
 
 `save` writes a temp file next to the target and renames it over the target.\
 Only the rename replaces the old save, so a crash or a write error never destroys it.\
@@ -109,7 +106,6 @@ With `DATACOE_ENABLE_ENCRYPTION` OFF, [CryptoPP] is not built, and
 
 ### Save location helpers (include/datacoe/utils/paths.hpp)
 
-These find the folder to save in.\
 All three return `std::expected<std::filesystem::path, error>` and create nothing on disk.
 
 | Function | Returns |
