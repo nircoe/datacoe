@@ -8,7 +8,7 @@ C++ library that saves and loads one struct of your own to a JSON file, with opt
 
 ## What is datacoe?
 
-datacoe is a small save-game library for C++ games.
+datacoe is a small save-game library for C++ games.\
 You define a struct, add one macro, and `save` and `load` do the rest:
 
 - The struct is written as JSON with [nlohmann/json](https://github.com/nlohmann/json)
@@ -22,7 +22,14 @@ You define a struct, add one macro, and `save` and `load` do the rest:
 - Compiler: C++23 with `<expected>` and `<format>`
 - Build system: CMake 3.22+
 - Platforms: Windows, Linux, macOS
-- Network access at configure time, dependencies are fetched with FetchContent
+
+## Dependencies
+
+Fetched with FetchContent at configure time, so configuring needs network access.
+
+- [nlohmann/json](https://github.com/nlohmann/json)
+- [CryptoPP](https://github.com/weidai11/cryptopp), only with encryption on
+- [logcoe](https://github.com/nircoe/logcoe), only with logging on
 
 ## Quick Start
 
@@ -61,7 +68,7 @@ namespace game
 }
 ```
 
-The macro goes right after the struct, in the same namespace.
+The macro goes right after the struct, in the same namespace.\
 A key missing from the file keeps the field's default, so an old save still loads after you add a field.
 
 ### 3. Save and load
@@ -107,14 +114,16 @@ set(DATACOE_ENABLE_ENCRYPTION ON)
 set(DATACOE_USE_LOGCOE ON)
 ```
 
-- `DATACOE_ENABLE_ENCRYPTION` (default `OFF`): builds CryptoPP and turns on `save(path, data, true)`.
-  `load` detects an encrypted file by itself.
-  With it OFF, asking for encryption returns `encryption_failure`.
+- `DATACOE_ENABLE_ENCRYPTION` (default `OFF`): builds [CryptoPP](https://github.com/weidai11/cryptopp) and turns on
+  `save(path, data, true)`.\
+  `load` detects an encrypted file by itself.\
+  With it OFF, asking for encryption returns `encryption_failure`.\
   The key is fixed in the source, so this keeps casual editing out and is not secure.
-- `DATACOE_USE_LOGCOE` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).
-  With it OFF, log calls compile to nothing.
-  Your game calls `logcoe::initialize()`, datacoe never does.
-  If your game uses logcoe itself, turn it ON, see [Architecture](docs/ARCHITECTURE.md).
+- `DATACOE_USE_LOGCOE` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
+  With it OFF, log calls compile to nothing.\
+  Your game calls `logcoe::initialize()`, datacoe never does.\
+  If your game uses [logcoe](https://github.com/nircoe/logcoe) itself, turn it ON, see
+  [Architecture](docs/ARCHITECTURE.md).
 
 ## Save location
 
