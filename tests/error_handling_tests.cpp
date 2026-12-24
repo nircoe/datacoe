@@ -13,9 +13,9 @@ using namespace test_utils;
 
 namespace
 {
-    void expect_loads(const std::filesystem::path &path, const player_save &expected)
+    void expect_loads(const std::filesystem::path &path, const player_save &expected, bool encrypt = false)
     {
-        const auto loaded = load<player_save>(path);
+        const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, expected);
     }
@@ -24,9 +24,9 @@ namespace
     {
         const player_save fresh{"recovered", 5, {1}};
 
-        const auto saved = save(path, fresh, encrypt);
+        const auto saved = encrypt ? save(path, fresh, TEST_KEY) : save(path, fresh);
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
-        expect_loads(path, fresh);
+        expect_loads(path, fresh, encrypt);
     }
 
     // Puts write permission back, a failing ASSERT must not leave a read-only file for remove_all
@@ -88,17 +88,16 @@ TEST_F(ErrorHandlingTests, CorruptEncryptedFiles)
 {
     if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
-    // Test 1: cut in the middle of the base64 text
+    // Test 1: cut in the middle of the ciphertext
     {
         const auto path = m_dir / "truncated.sav";
-        const auto saved = save(path, player_save{std::string(100, 'n'), 1, {}}, true);
+        const auto saved = save(path, player_save{std::string(100, 'n'), 1, {}}, TEST_KEY);
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
 
-        // The prefix plus the first base64 line (72 chars) decodes to a size that isn't a multiple of the block size
         const auto text = read_text(path);
-        write_text(path, text.substr(0, ENCRYPTED_PREFIX.size() + 72));
+        write_text(path, text.substr(0, text.size() - 50));
 
-        expect_error(load<player_save>(path), error_code::decryption_failure);
+        expect_error(load<player_save>(path, TEST_KEY), error_code::decryption_failure);
         expect_resave_recovers(path, true);
     }
 }

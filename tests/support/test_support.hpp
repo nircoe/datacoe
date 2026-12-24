@@ -1,5 +1,6 @@
 #pragma once
 
+#include <datacoe/encryption_key.hpp>
 #include <datacoe/utils/error.hpp>
 #include <datacoe/utils/fail_point.hpp>
 #include <gtest/gtest.h>
@@ -246,9 +247,19 @@ namespace test_utils
         file.write(text.data(), static_cast<std::streamsize>(text.size()));
     }
 
-    inline const std::string ENCRYPTED_PREFIX = "DATACOE_ENCRYPTED";
+    inline constexpr datacoe::encryption_key TEST_KEY = {
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
+        0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20,
+    };
 
-    // Real encrypted save from the first datacoe format, it has to keep decrypting
+    inline constexpr datacoe::encryption_key OTHER_KEY = {
+        0x20, 0x1F, 0x1E, 0x1D, 0x1C, 0x1B, 0x1A, 0x19, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,
+        0x10, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+    };
+
+    inline const std::string ENCRYPTED_PREFIX = "DATACOE";
+
+    // Real encrypted save from the first datacoe format, it has to be rejected
     inline const std::string GOLDEN_ENCRYPTED_SAVE =
         "DATACOE_ENCRYPTED"
         "V8sE3TRe59sbOtQANeoLtYM6QEvk9PS0XKGBlXJ7zNTd3sadxou/aF6hgyr2auTOMkp8a5mT\n"

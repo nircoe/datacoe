@@ -13,9 +13,9 @@
 ## Future Plans
 
 - Asynchronous save and load
-- Secure encryption key management
 - Backup of the previous save
 - Save data versioning and migration
+- Web support
 
 ## Feature Requests
 

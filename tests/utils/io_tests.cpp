@@ -1,9 +1,7 @@
 #include <datacoe/utils/error.hpp>
 #include <datacoe/utils/io.hpp>
-#include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
-#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -49,108 +47,6 @@ class IoTests : public ::testing::Test
 protected:
     temp_dir m_dir;
 };
-
-//==============================================================================
-//                                is_encrypted
-//==============================================================================
-
-TEST_F(IoTests, IsEncrypted)
-{
-    // Test 1: plain JSON
-    EXPECT_FALSE(internal::is_encrypted(GOLDEN_PLAIN_JSON));
-
-    // Test 2: the prefix alone is enough, no CryptoPP involved
-    EXPECT_TRUE(internal::is_encrypted(ENCRYPTED_PREFIX));
-
-    // Test 3: same length as the prefix but different text
-    EXPECT_FALSE(internal::is_encrypted("DATACOE_ENCRYPTEX"));
-
-    // Test 4: empty contents
-    EXPECT_FALSE(internal::is_encrypted(""));
-
-    // Test 5: shorter than the prefix
-    EXPECT_FALSE(internal::is_encrypted("DATACOE"));
-}
-
-TEST_F(IoTests, IsEncryptedOnEncryptOutput)
-{
-    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
-
-    // Test 1: output of encrypt()
-    {
-        const auto encrypted = internal::encrypt("{}", SAVE);
-        ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
-        EXPECT_TRUE(internal::is_encrypted(*encrypted));
-    }
-}
-
-//==============================================================================
-//                              encrypt and decrypt
-//==============================================================================
-
-TEST_F(IoTests, EncryptDecrypt)
-{
-    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
-
-    // Test 1: round trip for different kinds of text
-    {
-        std::string long_text;
-        for (std::size_t i = 0; i < 10 * 1024; ++i)
-            long_text.push_back(static_cast<char>('a' + i % 26));
-
-        const std::string texts[] = {
-            "short text",         "",        std::string(16, 'a'),
-            std::string(17, 'b'), long_text, "h\xc3\xa9llo w\xc3\xb6rld \xe2\x82\xac",
-        };
-
-        for (const auto &text : texts)
-        {
-            const auto encrypted = internal::encrypt(text, SAVE);
-            ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
-            EXPECT_TRUE(encrypted->starts_with(ENCRYPTED_PREFIX));
-
-            const auto decrypted = internal::decrypt(*encrypted, LOAD);
-            ASSERT_TRUE(decrypted.has_value()) << decrypted.error().message;
-            EXPECT_EQ(*decrypted, text);
-        }
-    }
-
-    // Test 2: random IV, same plaintext gives different output
-    {
-        const auto first = internal::encrypt("same text", SAVE);
-        const auto second = internal::encrypt("same text", SAVE);
-        ASSERT_TRUE(first.has_value()) << first.error().message;
-        ASSERT_TRUE(second.has_value()) << second.error().message;
-
-        EXPECT_NE(*first, *second);
-    }
-
-    // Test 3: no prefix
-    expect_error(internal::decrypt("not encrypted at all", LOAD), error_code::decryption_failure);
-
-    // Test 4: prefix plus garbage
-    expect_error(internal::decrypt("DATACOE_ENCRYPTED!!! garbage !!!", LOAD), error_code::decryption_failure);
-
-    // Test 5: valid base64 but shorter than one block ("abcdefgh")
-    expect_error(internal::decrypt("DATACOE_ENCRYPTEDYWJjZGVmZ2g=", LOAD), error_code::decryption_failure);
-
-    // Test 6: valid base64 of exactly one block, no ciphertext left ("0123456789abcdef")
-    expect_error(internal::decrypt("DATACOE_ENCRYPTEDMDEyMzQ1Njc4OWFiY2RlZg==", LOAD), error_code::decryption_failure);
-
-    // Test 7: valid base64 of 40 bytes, the ciphertext part is not a multiple of the block size
-    expect_error(internal::decrypt("DATACOE_ENCRYPTEDeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA==", LOAD),
-                 error_code::decryption_failure);
-}
-
-TEST_F(IoTests, GoldenOldSave)
-{
-    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
-
-    // Test 1: a save from the first datacoe format still decrypts
-    const auto decrypted = internal::decrypt(GOLDEN_ENCRYPTED_SAVE, LOAD);
-    ASSERT_TRUE(decrypted.has_value()) << decrypted.error().message;
-    EXPECT_EQ(*decrypted, GOLDEN_PLAIN_JSON);
-}
 
 //==============================================================================
 //                                  read_file
@@ -379,30 +275,6 @@ TEST_F(IoTests, WriteFileSizeLimit)
 //==============================================================================
 //                                 Fail points
 //==============================================================================
-
-TEST_F(IoTests, EncryptDecryptFailPoints)
-{
-    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
-
-    // Test 1: encrypt fails
-    {
-        const fail_point_guard guard(internal::fail_point::encrypt);
-        expect_error(internal::encrypt("text", SAVE), error_code::encryption_failure);
-    }
-
-    // Test 2: decrypt fails on a valid encrypted text
-    {
-        const fail_point_guard guard(internal::fail_point::decrypt);
-        expect_error(internal::decrypt(GOLDEN_ENCRYPTED_SAVE, LOAD), error_code::decryption_failure);
-    }
-
-    // Test 3: both work again once the guards are gone
-    {
-        const auto encrypted = internal::encrypt("text", SAVE);
-        ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
-        EXPECT_TRUE(internal::decrypt(*encrypted, LOAD).has_value());
-    }
-}
 
 TEST_F(IoTests, ReadWriteExceptions)
 {

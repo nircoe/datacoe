@@ -4,6 +4,7 @@ datacoe_ignore_external_warnings(testcoe_headers)
 
 set(test_files
     saveable_tests.cpp
+    utils/crypto_tests.cpp
     utils/io_tests.cpp
     utils/paths_tests.cpp
     save_load_tests.cpp

@@ -50,7 +50,7 @@ jobs:
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: ccache-${{ runner.os }}-${{ matrix.compiler }}-${{
-          hashFiles('cmake/testcoe.cmake', 'cmake/cryptopp.cmake', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
+          hashFiles('cmake/testcoe.cmake', 'external/monocypher/monocypher.c', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
         restore-keys: ccache-${{ runner.os }}-${{ matrix.compiler }}-
 
     - name: Configure CMake
@@ -76,7 +76,12 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Check formatting
-      run: git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run -Werror
+      run: |
+        clang-format --version
+        count=$(git ls-files '*.cpp' '*.hpp' | wc -l)
+        echo "Checking $count files"
+        if [ "$count" -eq 0 ]; then echo "No files to check"; exit 1; fi
+        git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run -Werror
       shell: bash
 
   coverage:
@@ -94,7 +99,7 @@ jobs:
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: ccache-${{ runner.os }}-coverage-${{
-          hashFiles('cmake/testcoe.cmake', 'cmake/cryptopp.cmake', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
+          hashFiles('cmake/testcoe.cmake', 'external/monocypher/monocypher.c', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
         restore-keys: ccache-${{ runner.os }}-coverage-
 
     - name: Install gcovr
