@@ -25,8 +25,8 @@ A header-only `save`/`load` API on top of a small compiled I/O layer, all in `na
 └──────────────────┬──────────────────┘
                    │
 ┌──────────────────▼──────────────────┐
-│     Internal I/O and AES layer      │
-│     (src/datacoe/utils/io.cpp)      │
+│    Internal I/O and crypto layer    │
+│        (src/datacoe/utils/)         │
 └─────────────────────────────────────┘
 ```
 
@@ -60,12 +60,13 @@ Rules for your own data:
 - `save` converts its own JSON text back to `T` before writing.\
   NaN and Inf floats dump as `null` and binary values as an object, so such a save would write fine and never load.\
   The check turns that into `serialization_failure` and keeps the last good save.
-- `load` detects an encrypted file by its `DATACOE_ENCRYPTED` prefix, there is no flag to pass.
+- Both take an optional key as the last argument, see
+  [Encryption](#encryption-includedatacoeutilscryptohpp).
 - A missing file on `load` is `file_not_found`, the "new game" signal.
 - `save` creates missing parent directories.\
   They stay if the write fails after that.
-- Exceptions from [nlohmann] and the standard library are
-  caught and returned as an `error`.
+- Exceptions from [nlohmann] and from reading or writing the file are caught and returned as an `error`.\
+  Running out of memory is not always caught, for example while encrypting or decrypting.
 
 ### Errors (include/datacoe/utils/error.hpp)
 
@@ -79,14 +80,16 @@ The whole library uses one error type.\
 | `parse_failure` | `load`, the text is not valid JSON |
 | `deserialization_failure` | `load`, the JSON does not convert to `T` |
 | `serialization_failure` | `save`, `T` does not convert to JSON and back |
-| `encryption_failure`, `decryption_failure` | AES, or the OFF stubs |
-| `invalid_argument` | an empty path or one with no file name, a bad game name, a path outside the executable folder |
+| `encryption_mismatch` | `load`, a key for a file that is not encrypted, or no key for an encrypted one |
+| `encryption_failure` | `save` with a key, the OS gave no random bytes or `DATACOE_ENCRYPTION` is OFF |
+| `decryption_failure` | `load` with a key, see [Encryption](#encryption-includedatacoeutilscryptohpp) |
+| `invalid_argument` | an empty path, no file name, a path outside the executable folder, an all-zero key, a bad game name |
 | `path_resolution_failure`, `unsupported_platform` | the save location helpers |
 
 `file_not_found` logs at debug level because a first launch has no save.\
 Every other error logs at error level.
 
-### I/O and AES layer (include/datacoe/utils/io.hpp)
+### File I/O (include/datacoe/utils/io.hpp)
 
 This layer lives in `datacoe::internal` and is not public API.
 
@@ -98,11 +101,52 @@ The standard library has no fsync, so a power cut can still leave a partial file
 A symlink pointing at the save file itself is not supported, it becomes a regular file with default permissions.\
 A symlinked directory works.
 
-Encryption is AES-128 in CBC mode through [CryptoPP].\
-The file is `DATACOE_ENCRYPTED` followed by the Base64 of the random IV and the ciphertext.\
-The key is hardcoded in `io.cpp`, so this keeps casual editing out, it is not secure.\
-With `DATACOE_ENCRYPTION` OFF, [CryptoPP] is not built, and
-`encrypt` and `decrypt` return `encryption_failure` and `decryption_failure`.
+### Encryption (include/datacoe/utils/crypto.hpp)
+
+`save` with a key writes an encrypted file, and `load` needs the same key to read it.\
+The cipher is XChaCha20-Poly1305 from [Monocypher].\
+Without the key, the content of the save can't be read, and a changed file fails to load.
+
+What it does not stop:
+- A player can take the key out of the game, then read and write saves with it.
+- A player can edit the game's memory while it runs.
+- An older save can be put back, it is still valid.
+- A save can be copied over another one made with the same key, such as another slot, save type or player.\
+  A key per save type stops swaps between types.\
+  For slots and players, store an id in the struct and check it after `load`.
+- The file size shows the size of the JSON.
+
+The key:
+- `tools/keygen.py` prints a random 32-byte key as C++ code.\
+  Run it once and keep the key, a new key makes existing saves unreadable.
+- Don't commit the key to a public repo.
+- An all-zero key returns `invalid_argument`.\
+  A partly filled key such as `{1, 2}` is not detected, and it is easy to guess.
+
+When `load` with a key fails:
+- `decryption_failure` means a wrong key, a changed or damaged file, an unknown format version, or that
+  `DATACOE_ENCRYPTION` is OFF.\
+  `load` can't tell a wrong key from a changed file.
+- `encryption_mismatch` means the file does not start like an encrypted save.\
+  It is a plain save, or its first bytes are damaged.
+- Don't overwrite the file before you know the cause, the save may be fine and the key wrong.
+
+If you turn encryption on in a released game, its plain saves fail with `encryption_mismatch`.\
+To keep them, load without a key and save again with it.\
+While the game does that, a plain file put in place of an encrypted save loads too.
+
+The file format, version 1:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 7 | `DATACOE` |
+| 7 | 1 | version, `0x01` |
+| 8 | 24 | nonce, random for each save |
+| 32 | 16 | authentication tag |
+| 48 | rest | ciphertext, same size as the JSON |
+
+The tag covers the whole file, including the first 8 bytes.\
+Encrypted saves from `v0.1.0` can't be read.
 
 ### Save location helpers (include/datacoe/utils/paths.hpp)
 
@@ -136,12 +180,13 @@ Portable mode is saving under `executable_directory()`, datacoe has no switch fo
 ## Data Flow
 
 ```
-save(path, data, encrypt)                      load<T>(path)
-  data ──► json ──► text                         file ──► text
+save(path, data[, key])                        load<T>(path[, key])
+  data ──► json ──► text                         file ──► contents
            │                                       │
-           └─ parse back, convert to T             └─ DATACOE_ENCRYPTED prefix? ──► decrypt
-              (fail: serialization_failure)        │
-  encrypt? ──► AES + Base64 + prefix               json::parse (fail: parse_failure)
+           └─ parse back, convert to T             ├─ key and file don't match (fail: encryption_mismatch)
+              (fail: serialization_failure)        ├─ key? ──► decrypt (fail: decryption_failure)
+  key? ──► encrypt (fail: encryption_failure)      │
+  │                                                json::parse (fail: parse_failure)
   │                                                │
   write <path>.<token>.datacoe.tmp                 json ──► T (fail: deserialization_failure)
   rename over <path>                               │
@@ -165,18 +210,19 @@ On Windows:
 
 ## Dependencies
 
-All dependencies are fetched with `FetchContent` at configure time, from files in `cmake/`:
+[Monocypher] is vendored in `external/monocypher/`.\
+The others are fetched with `FetchContent` at configure time, from files in `cmake/`:
 
-| Dependency | File | Version | When |
+| Dependency | Where | Version | When |
 |---|---|---|---|
 | [nlohmann/json] | `cmake/json.cmake` | `v3.11.3` | always |
-| [CryptoPP] ([cryptopp-cmake]) | `cmake/cryptopp.cmake` | `CRYPTOPP_8_9_0` | `DATACOE_ENCRYPTION=ON` |
+| [Monocypher] | `external/monocypher/` | `4.0.3` | `DATACOE_ENCRYPTION=ON` |
 | [logcoe] | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
 | [testcoe] (and [Google Test]) | `cmake/testcoe.cmake` | `v0.3.0` | `DATACOE_BUILD_TESTS=ON` |
 
-A dependency is not fetched again if its target already exists (`nlohmann_json::nlohmann_json`, `cryptopp`, `logcoe`,
+A dependency is not fetched again if its target already exists (`nlohmann_json::nlohmann_json`, `logcoe`,
 `testcoe`).\
-To use your own copy, fetch it before datacoe.
+To use your own copy of one of these, fetch it before datacoe.
 
 `datacoe_config.hpp`, generated into the build directory, carries the `DATACOE_ENCRYPTION` and
 `DATACOE_LOGGING` macros (`0` or `1`).
@@ -186,9 +232,8 @@ The `DEBUG` and `ERROR` enumerators in [logcoe] `v0.1.1`
 (and in the stubs) also break the build after `<windows.h>` or with `-DDEBUG`.
 
 [nlohmann]: https://github.com/nlohmann/json
-[CryptoPP]: https://github.com/weidai11/cryptopp
+[Monocypher]: https://github.com/LoupVaillant/Monocypher
 [nlohmann/json]: https://github.com/nlohmann/json
-[cryptopp-cmake]: https://github.com/abdes/cryptopp-cmake
 [logcoe]: https://github.com/nircoe/logcoe
 [testcoe]: https://github.com/nircoe/testcoe
 [Google Test]: https://github.com/google/googletest

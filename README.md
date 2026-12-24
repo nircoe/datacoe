@@ -9,7 +9,7 @@ C++ library that saves and loads one struct of your own to a JSON file, with opt
 ## What is datacoe?
 
 datacoe is a small save-game library for C++ games.\
-You define a struct, add one macro, and `save` and `load` do the rest:
+You define a struct, add one macro, and call `save` and `load`:
 
 - The struct is written as JSON with [nlohmann/json](https://github.com/nlohmann/json)
 - A save writes a temp file and renames it over the old one, so a crash never destroys the last save
@@ -25,11 +25,12 @@ You define a struct, add one macro, and `save` and `load` do the rest:
 
 ## Dependencies
 
-Fetched with FetchContent at configure time, so configuring needs network access.
-
 - [nlohmann/json](https://github.com/nlohmann/json): JSON parsing and serialization
-- [CryptoPP](https://github.com/weidai11/cryptopp): AES encryption, only with encryption on
 - [logcoe](https://github.com/nircoe/logcoe): logging, only with logging on
+- [Monocypher](https://github.com/LoupVaillant/Monocypher): encryption, only with encryption on
+
+[Monocypher](https://github.com/LoupVaillant/Monocypher) is included in this repo.\
+The others are fetched with FetchContent at configure time, so configuring needs network access.
 
 ## Quick Start
 
@@ -114,16 +115,33 @@ set(DATACOE_ENCRYPTION ON)
 set(DATACOE_LOGGING ON)
 ```
 
-- `DATACOE_ENCRYPTION` (default `OFF`): builds [CryptoPP](https://github.com/weidai11/cryptopp) and turns on
-  `save(path, data, true)`.\
-  `load` detects an encrypted file by itself.\
-  With it OFF, asking for encryption returns `encryption_failure`.\
-  The key is fixed in the source, so this keeps casual editing out and is not secure.
+- `DATACOE_ENCRYPTION` (default `OFF`): lets you pass a key to `save` and `load`, see
+  [Encrypted saves](#encrypted-saves).\
+  It also needs a C compiler.\
+  With it OFF, `save` with a key returns `encryption_failure`.
 - `DATACOE_LOGGING` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
   With it OFF, nothing is logged.\
   Your game calls `logcoe::initialize()`, datacoe never does.\
   If your game uses [logcoe](https://github.com/nircoe/logcoe) itself, turn it ON, see
   [Architecture](docs/ARCHITECTURE.md).
+
+### Encrypted saves
+
+With Python 3, run `python3 tools/keygen.py` from this repo once, and paste the key it prints into your game:
+
+```cpp
+constexpr datacoe::encryption_key SAVE_KEY = { /* the bytes from keygen.py */ };
+
+auto saved = datacoe::save(path, data, SAVE_KEY);
+auto loaded = datacoe::load<game::save_data>(path, SAVE_KEY);
+```
+
+- Without the key, the content of a save can't be read, and `load` rejects a file that was changed.
+- The key is inside your game, so a player who looks for it can find it.
+- Keep the key, saves made with it can't be loaded with another one.
+- Don't commit the key to a public repo.
+
+The other limits are in [Architecture](docs/ARCHITECTURE.md#encryption-includedatacoeutilscryptohpp).
 
 ## Save location
 
@@ -147,4 +165,6 @@ auto saved = datacoe::save(*dir / "save.json", data);
 
 ## License
 
-MIT License, see [LICENSE](LICENSE).
+MIT License, see [LICENSE](LICENSE).\
+[Monocypher](https://github.com/LoupVaillant/Monocypher) has its own license, see
+[LICENCE.md](external/monocypher/LICENCE.md).
