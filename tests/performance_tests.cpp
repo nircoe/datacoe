@@ -32,15 +32,17 @@ namespace
     long long timed_save(const std::filesystem::path &path, const player_save &data, bool encrypt = false)
     {
         std::expected<void, error> saved;
-        const auto time = measure_microseconds([&] { saved = save(path, data, encrypt); });
+        const auto time =
+            measure_microseconds([&] { saved = encrypt ? save(path, data, TEST_KEY) : save(path, data); });
         EXPECT_TRUE(saved.has_value()) << saved.error().message;
         return time;
     }
 
-    long long timed_load(const std::filesystem::path &path, const player_save &expected)
+    long long timed_load(const std::filesystem::path &path, const player_save &expected, bool encrypt = false)
     {
         std::expected<player_save, error> loaded;
-        const auto time = measure_microseconds([&] { loaded = load<player_save>(path); });
+        const auto time = measure_microseconds(
+            [&] { loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path); });
         EXPECT_TRUE(loaded.has_value()) << loaded.error().message;
         if (loaded.has_value())
         {
@@ -212,7 +214,7 @@ TEST_F(PerformanceTests, EncryptedPerformanceComparison)
 
     for (int i = 0; i < iterations; ++i)
     {
-        encrypted_loads.push_back(timed_load(encrypted_path, data));
+        encrypted_loads.push_back(timed_load(encrypted_path, data, true));
         plain_loads.push_back(timed_load(plain_path, data));
     }
 

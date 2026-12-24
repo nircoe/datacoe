@@ -78,11 +78,11 @@ TEST_F(MemoryTests, LargeEncryptedPayload)
     {
         const auto path = m_dir / "large.sav";
 
-        const auto saved = save(path, data, true);
+        const auto saved = save(path, data, TEST_KEY);
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
         EXPECT_TRUE(read_text(path).starts_with(ENCRYPTED_PREFIX));
 
-        const auto loaded = load<player_save>(path);
+        const auto loaded = load<player_save>(path, TEST_KEY);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, data);
     }

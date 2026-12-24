@@ -9,6 +9,7 @@ namespace datacoe
         decryption_failure,
         deserialization_failure,
         encryption_failure,
+        encryption_mismatch,
         file_not_found,
         file_read_failure,
         file_write_failure,

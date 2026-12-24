@@ -1,7 +1,5 @@
 #pragma once
 
-// Not public API, can change without notice.
-
 #include <cstdint>
 #include <span>
 

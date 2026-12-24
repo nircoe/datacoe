@@ -8,7 +8,6 @@ add_library(datacoe
 
 target_link_libraries(datacoe
     PRIVATE
-        $<$<BOOL:${DATACOE_ENCRYPTION}>:cryptopp>
         $<$<BOOL:${DATACOE_ENCRYPTION}>:monocypher>
         "$<$<PLATFORM_ID:Windows>:shell32;ole32;uuid;bcrypt>"
     PUBLIC

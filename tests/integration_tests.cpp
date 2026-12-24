@@ -11,17 +11,17 @@ namespace
 {
     void expect_round_trip(const std::filesystem::path &path, const player_save &data, bool encrypt = false)
     {
-        const auto saved = save(path, data, encrypt);
+        const auto saved = encrypt ? save(path, data, TEST_KEY) : save(path, data);
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
 
-        const auto loaded = load<player_save>(path);
+        const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, data);
     }
 
-    void expect_loads(const std::filesystem::path &path, const player_save &expected)
+    void expect_loads(const std::filesystem::path &path, const player_save &expected, bool encrypt = false)
     {
-        const auto loaded = load<player_save>(path);
+        const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, expected);
     }
@@ -106,7 +106,7 @@ TEST_F(IntegrationTests, EncryptedAndPlainFiles)
         expect_round_trip(secret_path, secret, true);
 
         expect_loads(first_path, first);
-        expect_loads(secret_path, secret);
+        expect_loads(secret_path, secret, true);
     }
 }
 
@@ -155,7 +155,7 @@ TEST_F(IntegrationTests, EncryptedCorruptionRecovery)
         expect_round_trip(path, player_save{"valid", 100, {}}, true);
 
         write_text(path, ENCRYPTED_PREFIX);
-        EXPECT_FALSE(load<player_save>(path).has_value());
+        expect_error(load<player_save>(path, TEST_KEY), error_code::decryption_failure);
 
         expect_round_trip(path, player_save{"recovered", 300, {}}, true);
     }

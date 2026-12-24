@@ -1,6 +1,6 @@
 #pragma once
 
-// Not public API. Lets the tests make failures happen that the OS and CryptoPP never produce.
+// Lets the tests make failures happen that the OS almost never produces.
 // Only compiled in when DATACOE_FAIL_POINTS is 1 (tests), otherwise every check is a constant false.
 
 #include <datacoe_config.hpp>
@@ -14,8 +14,6 @@ namespace datacoe
     {
         enum class fail_point
         {
-            encrypt,
-            decrypt,
             read_file,
             write_file,
             path_text,

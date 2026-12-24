@@ -42,6 +42,31 @@ class CryptoTests : public ::testing::Test
 };
 
 //==============================================================================
+//                                is_encrypted
+//==============================================================================
+
+TEST_F(CryptoTests, IsEncrypted)
+{
+    // Test 1: plain JSON
+    EXPECT_FALSE(internal::is_encrypted(GOLDEN_PLAIN_JSON));
+
+    // Test 2: the magic alone is enough, also with encryption OFF
+    EXPECT_TRUE(internal::is_encrypted(ENCRYPTED_PREFIX));
+
+    // Test 3: same length as the magic but different text
+    EXPECT_FALSE(internal::is_encrypted("DATACOX"));
+
+    // Test 4: empty contents
+    EXPECT_FALSE(internal::is_encrypted(""));
+
+    // Test 5: shorter than the magic
+    EXPECT_FALSE(internal::is_encrypted("DATACO"));
+
+    // Test 6: a save from the first datacoe format
+    EXPECT_TRUE(internal::is_encrypted(GOLDEN_ENCRYPTED_SAVE));
+}
+
+//==============================================================================
 //                              encrypt and decrypt
 //==============================================================================
 
@@ -65,6 +90,7 @@ TEST_F(CryptoTests, RoundTrip)
             ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
             EXPECT_EQ(encrypted->size(), text.size() + HEADER_SIZE);
             EXPECT_TRUE(encrypted->starts_with("DATACOE\x01"));
+            EXPECT_TRUE(internal::is_encrypted(*encrypted));
 
             const auto decrypted = internal::decrypt(*encrypted, TEST_KEY, LOAD);
             ASSERT_TRUE(decrypted.has_value()) << decrypted.error().message;
@@ -114,27 +140,33 @@ TEST_F(CryptoTests, ChangedFile)
     const auto encrypted = internal::encrypt("some text", TEST_KEY, SAVE);
     ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
 
+    // Without the whole magic the file doesn't count as encrypted
+    const auto expected_code = [](std::size_t position)
+    { return position < VERSION_OFFSET ? error_code::encryption_mismatch : error_code::decryption_failure; };
+
     // Test 1: one changed bit in any byte
     for (std::size_t i = 0; i < encrypted->size(); ++i)
     {
         SCOPED_TRACE(i);
         auto changed = *encrypted;
         changed[i] ^= 1;
-        expect_error(internal::decrypt(changed, TEST_KEY, LOAD), error_code::decryption_failure);
+        expect_error(internal::decrypt(changed, TEST_KEY, LOAD), expected_code(i));
     }
 
     // Test 2: cut at any length
     for (std::size_t size = 0; size < encrypted->size(); ++size)
     {
         SCOPED_TRACE(size);
-        expect_error(internal::decrypt(encrypted->substr(0, size), TEST_KEY, LOAD), error_code::decryption_failure);
+        expect_error(internal::decrypt(encrypted->substr(0, size), TEST_KEY, LOAD), expected_code(size));
     }
 
     // Test 3: an extra byte at the end
     expect_decryption_failure(*encrypted + 'x', TEST_KEY, "wrong key");
 
-    // Test 4: each kind of bad file has its own message
-    expect_decryption_failure(GOLDEN_PLAIN_JSON, TEST_KEY, "not an encrypted save");
+    // Test 4: a plain file
+    expect_error(internal::decrypt(GOLDEN_PLAIN_JSON, TEST_KEY, LOAD), error_code::encryption_mismatch);
+
+    // Test 5: a cut header has its own message
     expect_decryption_failure(encrypted->substr(0, HEADER_SIZE - 1), TEST_KEY, "too short");
 }
 
@@ -180,7 +212,7 @@ TEST_F(CryptoTests, EncryptionOff)
 {
     if constexpr (DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION OFF";
 
-    // Test 1: both fail and name the option, whatever the key is
+    // Test 1: both fail and name the option, whatever the key is. A plain file is still a mismatch
     for (const auto &key : {TEST_KEY, encryption_key{}})
     {
         const auto encrypted = internal::encrypt("text", key, SAVE);
@@ -188,7 +220,8 @@ TEST_F(CryptoTests, EncryptionOff)
         ASSERT_FALSE(encrypted.has_value());
         EXPECT_TRUE(encrypted.error().message.contains("DATACOE_ENCRYPTION"));
 
-        expect_decryption_failure("text", key, "DATACOE_ENCRYPTION");
+        expect_decryption_failure(ENCRYPTED_PREFIX, key, "DATACOE_ENCRYPTION");
+        expect_error(internal::decrypt(GOLDEN_PLAIN_JSON, key, LOAD), error_code::encryption_mismatch);
     }
 }
 

@@ -15,7 +15,7 @@ int print_help()
     std::cout << "Available test suites:" << std::endl;
     std::cout << "  SaveableTests            - Saveable concept tests" << std::endl;
     std::cout << "  CryptoTests              - Encryption with a key and OS random bytes tests" << std::endl;
-    std::cout << "  IoTests                  - Internal file I/O and encryption/decryption tests" << std::endl;
+    std::cout << "  IoTests                  - Internal file I/O tests" << std::endl;
     std::cout << "  PathsTests               - Save location helper tests" << std::endl;
     std::cout << "  SaveLoadTests            - Save and load API tests" << std::endl;
     std::cout << "  IntegrationTests         - Save and load workflow tests" << std::endl;

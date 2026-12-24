@@ -1,7 +1,5 @@
 #pragma once
 
-// Not public API, can change without notice.
-
 #include <datacoe/encryption_key.hpp>
 #include <datacoe/utils/error.hpp>
 #include <expected>
@@ -12,6 +10,7 @@ namespace datacoe
 {
     namespace internal
     {
+        [[nodiscard]] bool is_encrypted(std::string_view contents);
         [[nodiscard]] std::expected<std::string, error> encrypt(const std::string &plaintext,
                                                                 const encryption_key &key,
                                                                 std::string_view method);

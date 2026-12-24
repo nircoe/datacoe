@@ -13,14 +13,6 @@
 #include <string_view>
 #include <system_error>
 
-#if DATACOE_ENCRYPTION
-    #include <cryptopp/aes.h>
-    #include <cryptopp/base64.h>
-    #include <cryptopp/filters.h>
-    #include <cryptopp/modes.h>
-    #include <cryptopp/osrng.h>
-#endif
-
 #if DATACOE_LOGGING
     #include <logcoe.hpp>
 #endif
@@ -45,14 +37,6 @@ namespace datacoe
     {
         namespace
         {
-            constexpr std::string_view ENCRYPTION_PREFIX = "DATACOE_ENCRYPTED";
-
-#if DATACOE_ENCRYPTION
-            // Hardcoded key, so the encryption is not secure. It's only for learning.
-            constexpr CryptoPP::byte FIXED_KEY[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
-                                                    0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
-#endif
-
 #if defined(_WIN32)
             constexpr int MAX_TRIES = 50;
 
@@ -256,100 +240,6 @@ namespace datacoe
                 return "<unprintable>";
             }
         }
-
-        bool is_encrypted(std::string_view contents)
-        {
-            return contents.starts_with(ENCRYPTION_PREFIX);
-        }
-
-#if DATACOE_ENCRYPTION
-        std::expected<std::string, error> encrypt(const std::string &plaintext, std::string_view method)
-        {
-            try
-            {
-                throw_if_failing(fail_point::encrypt);
-                CryptoPP::AutoSeededRandomPool rng;
-                CryptoPP::byte iv[CryptoPP::AES::BLOCKSIZE];
-                rng.GenerateBlock(iv, CryptoPP::AES::BLOCKSIZE);
-
-                // The filters take ownership of the raw pointers, that's the CryptoPP API
-                // StringSink appends, so the IV goes first and the ciphertext lands right after it
-                std::string combined(reinterpret_cast<const char *>(iv), CryptoPP::AES::BLOCKSIZE);
-                CryptoPP::CBC_Mode<CryptoPP::AES>::Encryption encryption(FIXED_KEY, CryptoPP::AES::DEFAULT_KEYLENGTH,
-                                                                         iv);
-                CryptoPP::StringSource ss1(
-                    plaintext, true,
-                    new CryptoPP::StreamTransformationFilter(encryption, new CryptoPP::StringSink(combined)));
-
-                // The default Base64Encoder adds a line break every 72 chars. Keep it, old saves have them
-                std::string encoded(ENCRYPTION_PREFIX);
-                CryptoPP::StringSource ss2(combined, true,
-                                           new CryptoPP::Base64Encoder(new CryptoPP::StringSink(encoded)));
-
-                logcoe::debug(std::format("{}: encrypted {} bytes", method, plaintext.size()));
-                return encoded;
-            }
-            catch (const std::exception &e)
-            {
-                return std::unexpected(
-                    make_error(error_code::encryption_failure, std::format("{}: {}", method, e.what())));
-            }
-        }
-
-        std::expected<std::string, error> decrypt(const std::string &file_contents, std::string_view method)
-        {
-            try
-            {
-                throw_if_failing(fail_point::decrypt);
-                if (!file_contents.starts_with(ENCRYPTION_PREFIX))
-                    return std::unexpected(make_error(error_code::decryption_failure,
-                                                      std::format("{}: missing encryption prefix", method)));
-
-                const auto *encoded =
-                    reinterpret_cast<const CryptoPP::byte *>(file_contents.data()) + ENCRYPTION_PREFIX.size();
-                const auto encoded_size = file_contents.size() - ENCRYPTION_PREFIX.size();
-
-                std::string decoded;
-                CryptoPP::StringSource ss1(encoded, encoded_size, true,
-                                           new CryptoPP::Base64Decoder(new CryptoPP::StringSink(decoded)));
-
-                if (decoded.size() <= CryptoPP::AES::BLOCKSIZE)
-                    return std::unexpected(make_error(error_code::decryption_failure,
-                                                      std::format("{}: encrypted data is too short", method)));
-
-                const auto *bytes = reinterpret_cast<const CryptoPP::byte *>(decoded.data());
-                std::string plaintext;
-                CryptoPP::CBC_Mode<CryptoPP::AES>::Decryption decryption(FIXED_KEY, CryptoPP::AES::DEFAULT_KEYLENGTH,
-                                                                         bytes);
-                CryptoPP::StringSource ss2(
-                    bytes + CryptoPP::AES::BLOCKSIZE, decoded.size() - CryptoPP::AES::BLOCKSIZE, true,
-                    new CryptoPP::StreamTransformationFilter(decryption, new CryptoPP::StringSink(plaintext)));
-
-                logcoe::debug(std::format("{}: decrypted {} bytes", method, plaintext.size()));
-                return plaintext;
-            }
-            catch (const std::exception &e)
-            {
-                return std::unexpected(
-                    make_error(error_code::decryption_failure, std::format("{}: {}", method, e.what())));
-            }
-        }
-#else
-        std::expected<std::string, error> encrypt(const std::string &, std::string_view method)
-        {
-            return std::unexpected(make_error(
-                error_code::encryption_failure,
-                std::format("{}: can't encrypt, DATACOE_ENCRYPTION is OFF. Set it to ON to enable encryption",
-                            method)));
-        }
-
-        std::expected<std::string, error> decrypt(const std::string &, std::string_view method)
-        {
-            return std::unexpected(make_error(
-                error_code::decryption_failure,
-                std::format("{}: file is encrypted, but DATACOE_ENCRYPTION is OFF. Set it to ON to read it", method)));
-        }
-#endif
 
         std::expected<std::string, error> read_file(const std::filesystem::path &path, std::string_view method)
         {

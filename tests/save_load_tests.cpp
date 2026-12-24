@@ -19,19 +19,27 @@ using namespace test_utils;
 
 namespace
 {
+    template <typename Key>
+    concept can_save_with =
+        requires(const std::filesystem::path &path, const player_save &data, const Key &key) { save(path, data, key); };
+
+    // A bool must not turn into a key
+    static_assert(can_save_with<encryption_key>);
+    static_assert(!can_save_with<bool>);
+
     void expect_round_trip(const std::filesystem::path &path, const player_save &data, bool encrypt = false)
     {
-        const auto saved = save(path, data, encrypt);
+        const auto saved = encrypt ? save(path, data, TEST_KEY) : save(path, data);
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
 
-        const auto loaded = load<player_save>(path);
+        const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, data);
     }
 
-    void expect_loads(const std::filesystem::path &path, const player_save &expected)
+    void expect_loads(const std::filesystem::path &path, const player_save &expected, bool encrypt = false)
     {
-        const auto loaded = load<player_save>(path);
+        const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, expected);
     }
@@ -62,7 +70,11 @@ namespace
     void run_concurrent_save_and_load(const temp_dir &dir, const std::string &file_name, bool encrypt)
     {
         const auto path = dir / file_name;
-        const auto baseline = save(path, make_payload(0, 0), encrypt);
+        const auto save_payload = [&](const player_save &data)
+        { return encrypt ? save(path, data, TEST_KEY) : save(path, data); };
+        const auto load_payload = [&] { return encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path); };
+
+        const auto baseline = save_payload(make_payload(0, 0));
         ASSERT_TRUE(baseline.has_value()) << baseline.error().message;
 
         std::atomic<bool> go = false;
@@ -81,7 +93,7 @@ namespace
                     auto &result = writer_results[static_cast<std::size_t>(w)];
                     for (int i = 0; i < SAVES_PER_WRITER; ++i)
                     {
-                        const auto saved = save(path, make_payload(w, i), encrypt);
+                        const auto saved = save_payload(make_payload(w, i));
                         if (saved)
                             ++result.ok_count;
                         else if (result.first_problem.empty())
@@ -102,7 +114,7 @@ namespace
                     // Loads at least once, even if the writers finish before this thread gets scheduled.
                     do
                     {
-                        const auto loaded = load<player_save>(path);
+                        const auto loaded = load_payload();
                         if (loaded && is_consistent(*loaded))
                             ++result.ok_count;
                         else if (result.first_problem.empty())
@@ -131,7 +143,7 @@ namespace
         EXPECT_EQ(std::distance(std::filesystem::directory_iterator(dir.path()), std::filesystem::directory_iterator()),
                   1);
 
-        const auto final_load = load<player_save>(path);
+        const auto final_load = load_payload();
         ASSERT_TRUE(final_load.has_value()) << final_load.error().message;
         EXPECT_TRUE(is_consistent(*final_load));
         EXPECT_LT(final_load->highscore / SEQUENCE_SPAN, WRITER_COUNT);
@@ -201,7 +213,7 @@ TEST_F(SaveLoadTests, EncryptedRoundTrip)
 {
     if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
-    // Test 1: file is encrypted on disk and load needs no flag
+    // Test 1: file is encrypted on disk and loads with the same key
     {
         const auto path = m_dir / "encrypted.sav";
         const player_save data{"secret_nickname", 99, {4, 5}};
@@ -233,20 +245,101 @@ TEST_F(SaveLoadTests, EncryptionSwitching)
     }
 }
 
-TEST_F(SaveLoadTests, GoldenOldEncryptedSave)
+TEST_F(SaveLoadTests, KeyAndFileMismatch)
 {
     if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
-    // Test 1: a save from the first datacoe format still loads
-    {
-        const auto path = m_dir / "golden.sav";
-        write_text(path, GOLDEN_ENCRYPTED_SAVE);
+    const player_save data{"nir", 42, {1}};
 
-        const auto loaded = load<player_save>(path);
-        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
-        EXPECT_EQ(loaded->nickname, "golden");
-        EXPECT_EQ(loaded->highscore, 7);
-        EXPECT_TRUE(loaded->unlocked.empty());
+    const auto encrypted_path = m_dir / "encrypted.sav";
+    expect_round_trip(encrypted_path, data, true);
+
+    // Test 1: an encrypted save with another key
+    expect_error(load<player_save>(encrypted_path, OTHER_KEY), error_code::decryption_failure);
+
+    // Test 2: an encrypted save without a key
+    {
+        const auto result = load<player_save>(encrypted_path);
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::encryption_mismatch));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::load()"));
+        EXPECT_TRUE(result.error().message.contains("pass the key"));
+    }
+
+    // Test 3: a changed byte in the magic
+    {
+        const auto path = m_dir / "changed_magic.sav";
+        auto text = read_text(encrypted_path);
+        text[0] = 'X';
+        write_text(path, text);
+
+        expect_error(load<player_save>(path, TEST_KEY), error_code::encryption_mismatch);
+    }
+
+    // Test 4: an empty file with a key
+    {
+        const auto path = m_dir / "empty.sav";
+        write_text(path, "");
+
+        expect_error(load<player_save>(path, TEST_KEY), error_code::encryption_mismatch);
+    }
+
+    // Test 5: a valid plain save swapped in for the encrypted one is not accepted
+    {
+        const auto saved = save(encrypted_path, player_save{"cheater", 999999, {}});
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+
+        const auto result = load<player_save>(encrypted_path, TEST_KEY);
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::encryption_mismatch));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::load()"));
+    }
+}
+
+TEST_F(SaveLoadTests, AllZeroKey)
+{
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
+
+    // Test 1: save refuses it and writes nothing
+    {
+        const auto path = m_dir / "zero.sav";
+        expect_error(save(path, player_save{}, encryption_key{}), error_code::invalid_argument);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_TRUE(temp_files(path).empty());
+    }
+
+    // Test 2: load refuses it for an encrypted file and for a plain one
+    {
+        const auto encrypted_path = m_dir / "encrypted.sav";
+        expect_round_trip(encrypted_path, player_save{"nir", 1, {}}, true);
+        expect_error(load<player_save>(encrypted_path, encryption_key{}), error_code::invalid_argument);
+
+        const auto plain_path = m_dir / "plain.json";
+        expect_round_trip(plain_path, player_save{"nir", 1, {}});
+        expect_error(load<player_save>(plain_path, encryption_key{}), error_code::invalid_argument);
+    }
+}
+
+TEST_F(SaveLoadTests, GoldenOldEncryptedSave)
+{
+    const auto path = m_dir / "golden.sav";
+    write_text(path, GOLDEN_ENCRYPTED_SAVE);
+
+    // Test 1: a save from the first datacoe format is rejected without a key, and the message says why
+    {
+        const auto result = load<player_save>(path);
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::encryption_mismatch));
+        EXPECT_TRUE(result.error().message.contains("older datacoe versions"));
+    }
+
+    // Test 2: with a key it's rejected as an unsupported version
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto result = load<player_save>(path, TEST_KEY);
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::decryption_failure));
+        EXPECT_TRUE(result.error().message.contains("unsupported encrypted save version"));
     }
 }
 
@@ -258,7 +351,7 @@ TEST_F(SaveLoadTests, EncryptionDisabled)
     {
         const auto path = m_dir / "encrypted.sav";
 
-        const auto result = save(path, player_save{"nir", 1, {}}, true);
+        const auto result = save(path, player_save{"nir", 1, {}}, TEST_KEY);
 
         ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::encryption_failure));
         EXPECT_NE(result.error().message.find("DATACOE_ENCRYPTION"), std::string::npos);
@@ -266,15 +359,26 @@ TEST_F(SaveLoadTests, EncryptionDisabled)
         EXPECT_TRUE(temp_files(path).empty());
     }
 
-    // Test 2: loading a file that has the encrypted prefix fails
+    // Test 2: loading an encrypted file with a key fails and names the option
     {
         const auto path = m_dir / "from_another_build.sav";
         write_text(path, ENCRYPTED_PREFIX + "anything");
 
-        const auto result = load<player_save>(path);
+        const auto result = load<player_save>(path, TEST_KEY);
 
         ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::decryption_failure));
         EXPECT_NE(result.error().message.find("DATACOE_ENCRYPTION"), std::string::npos);
+
+        // Without a key it's a mismatch, like in a build with encryption
+        expect_error(load<player_save>(path), error_code::encryption_mismatch);
+    }
+
+    // Test 3: a plain file with a key is a mismatch too
+    {
+        const auto path = m_dir / "plain.json";
+        expect_round_trip(path, player_save{"nir", 1, {}});
+
+        expect_error(load<player_save>(path, TEST_KEY), error_code::encryption_mismatch);
     }
 }
 
@@ -340,9 +444,9 @@ TEST_F(SaveLoadTests, ErrorMapping)
     // Test 4: Encrypted, prefix plus garbage
     {
         const auto path = m_dir / "garbage.sav";
-        write_text(path, "DATACOE_ENCRYPTED!!! garbage !!!");
+        write_text(path, ENCRYPTED_PREFIX + "!!! garbage !!!");
 
-        expect_error(load<player_save>(path), error_code::decryption_failure);
+        expect_error(load<player_save>(path, TEST_KEY), error_code::decryption_failure);
     }
 
     // Test 5: to_json throws, the message carries the save prefix (serialization error)
@@ -428,8 +532,8 @@ TEST_F(SaveLoadTests, FailedWriteKeepsExistingEncryptedSave)
         const auto path = m_dir / "bad_utf8.sav";
         expect_round_trip(path, original, true);
 
-        expect_error(save(path, player_save{"\xff", 2, {}}, true), error_code::serialization_failure);
-        expect_loads(path, original);
+        expect_error(save(path, player_save{"\xff", 2, {}}, TEST_KEY), error_code::serialization_failure);
+        expect_loads(path, original, true);
         EXPECT_TRUE(temp_files(path).empty());
     }
 }
@@ -438,7 +542,7 @@ TEST_F(SaveLoadTests, FailedWriteKeepsExistingEncryptedSave)
 //                       Encryption failures keep the old save
 //==============================================================================
 
-TEST_F(SaveLoadTests, EncryptionFailPoints)
+TEST_F(SaveLoadTests, FailedEncryptionKeepsExistingSave)
 {
     if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
@@ -448,17 +552,11 @@ TEST_F(SaveLoadTests, EncryptionFailPoints)
 
     // Test 1: save fails to encrypt and the earlier save stays
     {
-        const fail_point_guard guard(internal::fail_point::encrypt);
-        expect_error(save(path, player_save{"new", 2, {}}, true), error_code::encryption_failure);
+        const fail_point_guard guard(internal::fail_point::random_bytes);
+        expect_error(save(path, player_save{"new", 2, {}}, TEST_KEY), error_code::encryption_failure);
     }
-    expect_loads(path, original);
+    expect_loads(path, original, true);
     EXPECT_TRUE(temp_files(path).empty());
-
-    // Test 2: load fails to decrypt
-    {
-        const fail_point_guard guard(internal::fail_point::decrypt);
-        expect_error(load<player_save>(path), error_code::decryption_failure);
-    }
 }
 
 //==============================================================================

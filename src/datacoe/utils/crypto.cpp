@@ -18,11 +18,28 @@ namespace datacoe
 {
     namespace internal
     {
+        namespace
+        {
+            constexpr std::string_view MAGIC = "DATACOE";
+
+            [[nodiscard]] error plain_file_error(std::string_view method)
+            {
+                return make_error(
+                    error_code::encryption_mismatch,
+                    std::format("{}: a key was given, but the file is not an encrypted save. It's plain, or damaged",
+                                method));
+            }
+        } // namespace
+
+        bool is_encrypted(std::string_view contents)
+        {
+            return contents.starts_with(MAGIC);
+        }
+
 #if DATACOE_ENCRYPTION
         namespace
         {
             // File layout: magic, version, nonce, tag, ciphertext
-            constexpr std::string_view MAGIC = "DATACOE";
             constexpr char FORMAT_VERSION = 1;
             constexpr std::size_t NONCE_OFFSET = MAGIC.size() + sizeof(FORMAT_VERSION);
             constexpr std::size_t NONCE_SIZE = 24;
@@ -76,8 +93,8 @@ namespace datacoe
         {
             if (const auto valid = check_key(key, method); !valid) return std::unexpected(valid.error());
 
-            if (!file_contents.starts_with(MAGIC))
-                return std::unexpected(decryption_error(method, "not an encrypted save"));
+            // Loading it anyway would let anyone swap an encrypted save for a plain JSON file
+            if (!is_encrypted(file_contents)) return std::unexpected(plain_file_error(method));
             if (file_contents.size() < HEADER_SIZE)
                 return std::unexpected(decryption_error(method, "the encrypted save is too short"));
             if (file_contents[MAGIC.size()] != FORMAT_VERSION)
@@ -102,8 +119,12 @@ namespace datacoe
                             method)));
         }
 
-        std::expected<std::string, error> decrypt(const std::string &, const encryption_key &, std::string_view method)
+        std::expected<std::string, error> decrypt(const std::string &file_contents,
+                                                  const encryption_key &,
+                                                  std::string_view method)
         {
+            if (!is_encrypted(file_contents)) return std::unexpected(plain_file_error(method));
+
             return std::unexpected(make_error(
                 error_code::decryption_failure,
                 std::format("{}: file is encrypted, but DATACOE_ENCRYPTION is OFF. Set it to ON to read it", method)));
