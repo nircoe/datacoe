@@ -23,6 +23,8 @@ namespace
 
     constexpr std::size_t HEADER_SIZE = 48;
     constexpr std::size_t VERSION_OFFSET = 7;
+    constexpr std::size_t NONCE_OFFSET = 8;
+    constexpr std::size_t NONCE_SIZE = 24;
 
     void expect_decryption_failure(const std::string &contents, const encryption_key &key, std::string_view reason)
     {
@@ -106,6 +108,25 @@ TEST_F(CryptoTests, RoundTrip)
         ASSERT_TRUE(second.has_value()) << second.error().message;
 
         EXPECT_NE(*first, *second);
+    }
+
+    // Test 3: every nonce byte changes between saves, a partly random nonce would soon repeat
+    {
+        const auto first = internal::encrypt("same text", TEST_KEY, SAVE);
+        ASSERT_TRUE(first.has_value()) << first.error().message;
+
+        std::array<bool, NONCE_SIZE> changed{};
+        for (int save = 1; save < 32; ++save)
+        {
+            const auto other = internal::encrypt("same text", TEST_KEY, SAVE);
+            ASSERT_TRUE(other.has_value()) << other.error().message;
+
+            for (std::size_t i = 0; i < NONCE_SIZE; ++i)
+                if ((*other)[NONCE_OFFSET + i] != (*first)[NONCE_OFFSET + i]) changed[i] = true;
+        }
+
+        for (std::size_t i = 0; i < NONCE_SIZE; ++i)
+            EXPECT_TRUE(changed[i]) << "nonce byte " << i;
     }
 }
 

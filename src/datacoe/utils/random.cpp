@@ -14,7 +14,9 @@
     // bcrypt.h needs the types from windows.h, so it has to come second
     #include <bcrypt.h>
 #else
+    // macOS declares getentropy in sys/random.h, musl in unistd.h
     #include <sys/random.h>
+    #include <unistd.h>
 #endif
 
 namespace datacoe
