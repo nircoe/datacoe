@@ -21,7 +21,8 @@ namespace datacoe
             path_text,
             remove_temp,
             executable_path,
-            home_lookup
+            home_lookup,
+            random_bytes
         };
 
 #if DATACOE_FAIL_POINTS

@@ -1,13 +1,16 @@
 add_library(datacoe
+    datacoe/utils/crypto.cpp
     datacoe/utils/error.cpp
     datacoe/utils/io.cpp
     datacoe/utils/paths.cpp
+    datacoe/utils/random.cpp
 )
 
 target_link_libraries(datacoe
     PRIVATE
         $<$<BOOL:${DATACOE_ENCRYPTION}>:cryptopp>
-        "$<$<PLATFORM_ID:Windows>:shell32;ole32;uuid>"
+        $<$<BOOL:${DATACOE_ENCRYPTION}>:monocypher>
+        "$<$<PLATFORM_ID:Windows>:shell32;ole32;uuid;bcrypt>"
     PUBLIC
         datacoe_headers
 )

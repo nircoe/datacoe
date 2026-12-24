@@ -13,6 +13,11 @@ option(DATACOE_BUILD_TESTS "Build the datacoe test suite (testcoe)" OFF)
 option(DATACOE_ENCRYPTION "Support encrypted save files using CryptoPP" OFF)
 option(DATACOE_LOGGING "Log through logcoe" OFF)
 
+if(DATACOE_ENCRYPTION)
+    enable_language(C)
+    add_subdirectory(external)
+endif()
+
 datacoe_fetch_cryptopp()
 datacoe_fetch_logcoe()
 datacoe_fetch_json()
