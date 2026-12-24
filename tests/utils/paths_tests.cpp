@@ -9,7 +9,7 @@
 #include <string_view>
 #include <system_error>
 
-#if DATACOE_USE_LOGCOE
+#if DATACOE_LOGGING
     #include <logcoe.hpp>
 #endif
 
@@ -218,7 +218,7 @@ TEST_F(PathsTests, XdgDataHomeAndHome)
         EXPECT_EQ(*result, m_dir / "home" / ".local/share/Snake");
     }
 
-    #if DATACOE_USE_LOGCOE
+    #if DATACOE_LOGGING
     // Test 3: a relative XDG_DATA_HOME is logged even when HOME is fine
     {
         const env_guard data_home("XDG_DATA_HOME", "relative/dir");

@@ -37,7 +37,7 @@ endif()
 
 add_test(NAME datacoe_tests COMMAND datacoe_tests)
 
-option(DATACOE_BUILD_INDIVIDUAL_TESTS "Build individual test executables" OFF)
+option(DATACOE_BUILD_INDIVIDUAL_TESTS "Also build one testcoe executable per test file" OFF)
 if(DATACOE_BUILD_INDIVIDUAL_TESTS)
     foreach(test_file ${test_files})
         get_filename_component(test_name ${test_file} NAME_WE)

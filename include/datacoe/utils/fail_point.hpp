@@ -1,7 +1,7 @@
 #pragma once
 
 // Not public API. Lets the tests make failures happen that the OS and CryptoPP never produce.
-// Only compiled in when DATACOE_ENABLE_FAIL_POINTS is 1 (tests), otherwise every check is a constant false.
+// Only compiled in when DATACOE_FAIL_POINTS is 1 (tests), otherwise every check is a constant false.
 
 #include <datacoe_config.hpp>
 #include <atomic>
@@ -24,7 +24,7 @@ namespace datacoe
             home_lookup
         };
 
-#if DATACOE_ENABLE_FAIL_POINTS
+#if DATACOE_FAIL_POINTS
         // A bitmask, because save and load run on several threads
         inline std::atomic<unsigned> g_active_fail_points = 0;
 

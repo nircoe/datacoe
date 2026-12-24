@@ -68,7 +68,7 @@ TEST_F(MemoryTests, LargePayload)
 
 TEST_F(MemoryTests, LargeEncryptedPayload)
 {
-    if constexpr (!DATACOE_ENABLE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENABLE_ENCRYPTION";
+    if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     player_save data{std::string(1024 * 1024, 'A'), 999999, {}};
     data.unlocked.resize(100000);

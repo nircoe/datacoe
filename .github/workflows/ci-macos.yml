@@ -17,8 +17,8 @@ jobs:
         -DCMAKE_C_COMPILER_LAUNCHER=ccache
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
         -DCMAKE_BUILD_TYPE=Release
-        -DDATACOE_ENABLE_ENCRYPTION=ON
-        -DDATACOE_USE_LOGCOE=ON
+        -DDATACOE_ENCRYPTION=ON
+        -DDATACOE_LOGGING=ON
     strategy:
       fail-fast: false
       matrix:

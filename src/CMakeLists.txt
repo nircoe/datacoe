@@ -6,7 +6,7 @@ add_library(datacoe
 
 target_link_libraries(datacoe
     PRIVATE
-        $<$<BOOL:${DATACOE_ENABLE_ENCRYPTION}>:cryptopp>
+        $<$<BOOL:${DATACOE_ENCRYPTION}>:cryptopp>
         "$<$<PLATFORM_ID:Windows>:shell32;ole32;uuid>"
     PUBLIC
         datacoe_headers

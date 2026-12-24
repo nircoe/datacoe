@@ -13,7 +13,7 @@
 #include <string_view>
 #include <system_error>
 
-#if DATACOE_ENABLE_ENCRYPTION
+#if DATACOE_ENCRYPTION
     #include <cryptopp/aes.h>
     #include <cryptopp/base64.h>
     #include <cryptopp/filters.h>
@@ -21,7 +21,7 @@
     #include <cryptopp/osrng.h>
 #endif
 
-#if DATACOE_USE_LOGCOE
+#if DATACOE_LOGGING
     #include <logcoe.hpp>
 #endif
 
@@ -47,7 +47,7 @@ namespace datacoe
         {
             constexpr std::string_view ENCRYPTION_PREFIX = "DATACOE_ENCRYPTED";
 
-#if DATACOE_ENABLE_ENCRYPTION
+#if DATACOE_ENCRYPTION
             // Hardcoded key, so the encryption is not secure. It's only for learning.
             constexpr CryptoPP::byte FIXED_KEY[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
                                                     0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
@@ -262,7 +262,7 @@ namespace datacoe
             return contents.starts_with(ENCRYPTION_PREFIX);
         }
 
-#if DATACOE_ENABLE_ENCRYPTION
+#if DATACOE_ENCRYPTION
         std::expected<std::string, error> encrypt(const std::string &plaintext, std::string_view method)
         {
             try
@@ -339,7 +339,7 @@ namespace datacoe
         {
             return std::unexpected(make_error(
                 error_code::encryption_failure,
-                std::format("{}: can't encrypt, DATACOE_ENABLE_ENCRYPTION is OFF. Set it to ON to enable encryption",
+                std::format("{}: can't encrypt, DATACOE_ENCRYPTION is OFF. Set it to ON to enable encryption",
                             method)));
         }
 
@@ -347,8 +347,7 @@ namespace datacoe
         {
             return std::unexpected(make_error(
                 error_code::decryption_failure,
-                std::format("{}: file is encrypted, but DATACOE_ENABLE_ENCRYPTION is OFF. Set it to ON to read it",
-                            method)));
+                std::format("{}: file is encrypted, but DATACOE_ENCRYPTION is OFF. Set it to ON to read it", method)));
         }
 #endif
 

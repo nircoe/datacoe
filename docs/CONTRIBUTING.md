@@ -13,7 +13,7 @@
 git clone https://github.com/nircoe/datacoe.git
 cd datacoe
 mkdir build && cd build
-cmake -DDATACOE_BUILD_TESTS=ON -DDATACOE_ENABLE_ENCRYPTION=ON ..
+cmake -DDATACOE_BUILD_TESTS=ON -DDATACOE_ENCRYPTION=ON ..
 cmake --build .
 ```
 
@@ -21,8 +21,8 @@ CMake options:
 
 | Option | Default | Effect |
 |---|---|---|
-| `DATACOE_ENABLE_ENCRYPTION` | `OFF` | Links [CryptoPP] for real AES. OFF makes `encrypt` and `decrypt` failing stubs |
-| `DATACOE_USE_LOGCOE` | `OFF` | Fetches and links [logcoe]. OFF gives no-op `logcoe` stubs from `datacoe_config.hpp` |
+| `DATACOE_ENCRYPTION` | `OFF` | Links [CryptoPP] for real AES. OFF makes `encrypt` and `decrypt` failing stubs |
+| `DATACOE_LOGGING` | `OFF` | Fetches and links [logcoe]. OFF gives no-op `logcoe` stubs from `datacoe_config.hpp` |
 | `DATACOE_BUILD_TESTS` | `OFF` | Fetches [testcoe] (which pulls in [Google Test]) and builds `tests/` |
 | `DATACOE_BUILD_INDIVIDUAL_TESTS` | `OFF` | With `DATACOE_BUILD_TESTS=ON`, also builds one executable per test file |
 
@@ -40,7 +40,7 @@ cd build
 To run one test file as its own executable, configure with `-DDATACOE_BUILD_INDIVIDUAL_TESTS=ON`, rebuild, then run
 for example `./tests/save_load_tests`.
 
-Tests that need encryption skip themselves when `DATACOE_ENABLE_ENCRYPTION` is OFF.\
+Tests that need encryption skip themselves when `DATACOE_ENCRYPTION` is OFF.\
 CI only builds with it ON, so check the OFF build locally when you touch `io.cpp`.
 
 ## Project Structure
@@ -59,7 +59,7 @@ datacoe/
 ## Continuous Integration
 
 Every PR is tested on Windows (MSVC and MinGW), Linux (GCC and Clang with libc++) and macOS (Apple Clang).\
-All jobs build with `DATACOE_USE_LOGCOE=ON` except Linux GCC, which covers the stubs with it OFF.
+All jobs build with `DATACOE_LOGGING=ON` except Linux GCC, which covers the stubs with it OFF.
 
 The Linux workflow also has a format check job:
 
@@ -94,7 +94,7 @@ The `Code Coverage` job in `ci-linux.yml` runs on pushes to `main` and on PRs th
 - To test a failure the OS or [CryptoPP] never produces, declare a
   `fail_point_guard` from `tests/support/test_support.hpp` in the test body, for example
   `fail_point_guard guard(datacoe::internal::fail_point::write_file);`
-- `fail_point` checks are compiled in only when `DATACOE_ENABLE_FAIL_POINTS` is 1, which `DATACOE_BUILD_TESTS` sets
+- `fail_point` checks are compiled in only when `DATACOE_FAIL_POINTS` is 1, which `DATACOE_BUILD_TESTS` sets
 
 ## Pull Requests
 

@@ -8,7 +8,7 @@
 #include <string>
 #include <system_error>
 
-#if DATACOE_USE_LOGCOE
+#if DATACOE_LOGGING
     #include <logcoe.hpp>
 #endif
 
