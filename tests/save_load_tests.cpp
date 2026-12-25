@@ -9,10 +9,15 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <vector>
+
+#if DATACOE_LOGGING
+    #include <logcoe.hpp>
+#endif
 
 using namespace datacoe;
 using namespace test_utils;
@@ -617,6 +622,26 @@ TEST_F(SaveLoadTests, UnloadableValueIsRejected)
         EXPECT_TRUE(temp_files(path).empty());
     }
 }
+
+#if DATACOE_LOGGING
+//==============================================================================
+//                              Quiet Save
+//==============================================================================
+
+// A failed folder flush and the macOS fsync fallback only warn, so the save result can't show them
+TEST_F(SaveLoadTests, SaveLogsNoWarnings)
+{
+    std::ostringstream output;
+    logcoe::initialize(logcoe::LogLevel::WARNING);
+    logcoe::setConsoleOutput(output);
+
+    const auto saved = save(m_dir / "save.json", player_save{"quiet", 1, {}});
+    logcoe::shutdown();
+
+    ASSERT_TRUE(saved.has_value()) << saved.error().message;
+    EXPECT_EQ(output.str(), "");
+}
+#endif
 
 //==============================================================================
 //                           Concurrent Save and Load
