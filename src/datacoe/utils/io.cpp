@@ -29,6 +29,10 @@
         #define WIN32_LEAN_AND_MEAN
     #endif
     #include <windows.h>
+#else
+    #include <fcntl.h>
+    #include <unistd.h>
+    #include <cerrno>
 #endif
 
 namespace datacoe
@@ -51,14 +55,42 @@ namespace datacoe
             {
                 return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION;
             }
-
-            [[nodiscard]] bool is_transient(const std::error_code &ec)
-            {
-                // Some toolchains report the Win32 error as a generic EACCES instead.
-                return (ec.category() == std::system_category() && is_transient(static_cast<DWORD>(ec.value()))) ||
-                       ec == std::errc::permission_denied;
-            }
 #endif
+
+            [[nodiscard]] std::error_code flush_to_disk(const std::filesystem::path &path)
+            {
+#if defined(_WIN32)
+                HANDLE file = INVALID_HANDLE_VALUE;
+                for (int attempt = 0;; ++attempt)
+                {
+                    file =
+                        CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    if (file != INVALID_HANDLE_VALUE) break;
+                    const DWORD open_code = GetLastError();
+                    if (!is_transient(open_code) || attempt >= MAX_TRIES)
+                        return {static_cast<int>(open_code), std::system_category()};
+                    retry_pause(attempt);
+                }
+
+                const DWORD code = FlushFileBuffers(file) ? ERROR_SUCCESS : GetLastError();
+                CloseHandle(file);
+                return {static_cast<int>(code), std::system_category()};
+#else
+                const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+                if (file == -1) return {errno, std::generic_category()};
+
+    #if defined(__APPLE__)
+                // fsync on macOS stops at the drive's own cache. Some file systems don't support F_FULLFSYNC.
+                const bool flushed = fcntl(file, F_FULLFSYNC) != -1 || fsync(file) == 0;
+    #else
+                const bool flushed = fsync(file) == 0;
+    #endif
+                const int code = flushed ? 0 : errno;
+                close(file);
+                return {code, std::generic_category()};
+#endif
+            }
 
             [[nodiscard]] std::expected<void, error> check_readable_file(const std::filesystem::path &path,
                                                                          std::string_view method)
@@ -170,19 +202,48 @@ namespace datacoe
             // target, so it gets a few tries. Other errors fail at once.
             void replace_file(const std::filesystem::path &tmp, const std::filesystem::path &path, std::error_code &ec)
             {
-                std::filesystem::rename(tmp, path, ec);
 #if defined(_WIN32)
+                const auto move_file = [&]
+                {
+                    const bool moved =
+                        MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+                    ec.assign(moved ? 0 : static_cast<int>(GetLastError()), std::system_category());
+                };
+                move_file();
+
                 // A directory in the way also reports access denied, but it never goes away.
                 std::error_code ignored;
                 if (ec && std::filesystem::is_directory(path, ignored)) return;
 
-                for (int attempt = 0; ec && is_transient(ec) && attempt < MAX_TRIES; ++attempt)
+                for (int attempt = 0; ec && is_transient(static_cast<DWORD>(ec.value())) && attempt < MAX_TRIES;
+                     ++attempt)
                 {
                     retry_pause(attempt);
-                    std::filesystem::rename(tmp, path, ec);
+                    move_file();
                 }
+#else
+                std::filesystem::rename(tmp, path, ec);
 #endif
             }
+
+#if !defined(_WIN32)
+            void flush_folder(const std::filesystem::path &parent, std::string_view method)
+            {
+                try
+                {
+                    const auto folder = parent.empty() ? std::filesystem::path(".") : parent;
+                    const auto ec = should_fail(fail_point::flush_folder) ? std::make_error_code(std::errc::io_error)
+                                                                          : flush_to_disk(folder);
+                    if (ec)
+                        logcoe::warning(
+                            std::format("{}: could not flush folder {}: {}", method, path_text(folder), ec.message()));
+                }
+                // The new save is already in place, so a throw here must not report it as failed
+                catch (...)
+                {
+                }
+            }
+#endif
 
             void remove_temp(const std::filesystem::path &tmp, std::string_view method)
             {
@@ -279,7 +340,8 @@ namespace datacoe
         }
 
         // The old save is only replaced by the final rename, so a crash or a write error never destroys it.
-        // A power cut can still leave a partial file after the rename, the standard library has no fsync.
+        // A power cut leaves the old save or the new one, never a partial file. Folders made by the save are not
+        // flushed, so a power cut can lose the first save in a new folder.
         // Each save writes its own temp file next to the target, so concurrent saves and loads on one path are
         // safe and the last rename wins. A crash can leave a stray *.datacoe.tmp, nothing cleans it up. The temp
         // name adds about 20 characters to the path length.
@@ -330,6 +392,13 @@ namespace datacoe
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not write file: {}", method, path_text(tmp))));
 
+                ec = should_fail(fail_point::flush_file) ? std::make_error_code(std::errc::io_error)
+                                                         : flush_to_disk(tmp);
+                if (ec)
+                    return std::unexpected(
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: could not flush {}: {}", method, path_text(tmp), ec.message())));
+
                 logcoe::debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
                 replace_file(tmp, path, ec);
                 if (ec)
@@ -338,6 +407,9 @@ namespace datacoe
                                    std::format("{}: could not replace {}: {}", method, path_text(path), ec.message())));
 
                 guard.committed = true;
+#if !defined(_WIN32)
+                flush_folder(parent, method);
+#endif
                 return {};
             }
             catch (const std::exception &e)

@@ -257,6 +257,29 @@ TEST_F(IoTests, WriteFileReadOnlyDirectory)
     EXPECT_FALSE(std::filesystem::exists(path, ec));
 }
 
+// The folder can be written to but not opened, so only the folder flush fails
+TEST_F(IoTests, WriteFileUnreadableDirectory)
+{
+    const auto dir = m_dir / "write_only";
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    const auto path = dir / "save.json";
+    {
+        permission_guard guard(dir, std::filesystem::perms::owner_write | std::filesystem::perms::owner_exec);
+        if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
+        static_cast<void>(std::filesystem::directory_iterator(dir, ec));
+        if (!ec) GTEST_SKIP() << "permissions are not enforced";
+
+        const auto result = internal::write_file(path, "data", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+    }
+
+    EXPECT_EQ(read_text(path), "data");
+    EXPECT_TRUE(temp_files(path).empty());
+}
+
 #ifndef _WIN32
 // The write goes past the file size limit, so closing the temp file fails
 TEST_F(IoTests, WriteFileSizeLimit)
@@ -322,6 +345,31 @@ TEST_F(IoTests, WriteFileRemoveTempFailure)
         EXPECT_EQ(stray.size(), 1u);
         for (const auto &file : stray)
             std::filesystem::remove(file, ec);
+    }
+}
+
+TEST_F(IoTests, WriteFileFlushFailure)
+{
+    const auto path = m_dir / "save.json";
+    write_text(path, "old");
+
+    // Test 1: the temp file can't be flushed, the old save stays
+    {
+        const fail_point_guard guard(internal::fail_point::flush_file);
+        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
+
+        EXPECT_EQ(read_text(path), "old");
+        EXPECT_TRUE(temp_files(path).empty());
+    }
+
+    // Test 2: the folder can't be flushed, the new save is already in place so it still counts
+    {
+        const fail_point_guard guard(internal::fail_point::flush_folder);
+        const auto result = internal::write_file(path, "new", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+
+        EXPECT_EQ(read_text(path), "new");
+        EXPECT_TRUE(temp_files(path).empty());
     }
 }
 
