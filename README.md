@@ -12,7 +12,8 @@ datacoe is a small save-game library for C++ games.\
 You define a struct, add one macro, and call `save` and `load`:
 
 - The struct is written as JSON with [nlohmann/json](https://github.com/nlohmann/json)
-- A save writes a temp file and renames it over the old one, so a crash never destroys the last save
+- A save writes a temp file and renames it over the old one, so a crash or a power cut never destroys the last save
+- A save waits for the disk and can take several ms, so don't save every frame
 - Save and load are thread-safe, the last save wins
 - A missing file on load is a normal result, so a first launch is easy to detect
 - Helpers find the right save folder on each platform

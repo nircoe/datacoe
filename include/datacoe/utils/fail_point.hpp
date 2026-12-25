@@ -18,6 +18,8 @@ namespace datacoe
             write_file,
             path_text,
             remove_temp,
+            flush_file,
+            flush_folder,
             executable_path,
             home_lookup,
             random_bytes

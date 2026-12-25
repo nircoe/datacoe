@@ -93,10 +93,17 @@ Every other error logs at error level.
 
 This layer lives in `datacoe::internal` and is not public API.
 
-`save` writes a temp file next to the target and renames it over the target.\
-Only the rename replaces the old save, so a crash or a write error never destroys it.\
-A failed save removes its temp file.\
-The standard library has no fsync, so a power cut can still leave a partial file after the rename.
+`save` writes a temp file next to the target, flushes it to disk and renames it over the target.\
+Only the rename replaces the old save, so a crash, a power cut or a write error never destroys it.\
+A power cut leaves the old save or the new one, never a partial file.\
+A failed save removes its temp file.
+
+The file is flushed with `fsync` on Linux, `F_FULLFSYNC` on macOS and `FlushFileBuffers` on Windows.\
+If `F_FULLFSYNC` fails, macOS uses `fsync` and logs a warning.\
+After the rename, Linux and macOS flush the folder too.\
+If that fails, `save` still succeeds and only logs a warning.\
+Windows renames with `MOVEFILE_WRITE_THROUGH`.\
+Folders made by a save are not flushed, so a power cut can lose the first save in a new folder.
 
 A symlink pointing at the save file itself is not supported, it becomes a regular file with default permissions.\
 A symlinked directory works.
@@ -189,8 +196,10 @@ save(path, data[, key])                        load<T>(path[, key])
   │                                                json::parse (fail: parse_failure)
   │                                                │
   write <path>.<token>.datacoe.tmp                 json ──► T (fail: deserialization_failure)
-  rename over <path>                               │
-  │                                                T
+  flush it to disk                                 │
+  rename over <path>                               T
+  flush the folder (not on Windows)
+  │
   ok
 ```
 
@@ -205,7 +214,8 @@ Every `load` returns one complete save, and the last save wins.
 
 On Windows:
 - A save can rename over a file that is being loaded.
-- The rename and `load` retry on access denied and sharing violation, up to about 1 second.
+- The rename, the flush's reopen of the temp file and `load` retry on access denied and sharing violation, each up
+  to about 1 second.
 - A read-only target returns the same error code, so a save to it also stalls for about 1 second.
 
 ## Dependencies
@@ -213,12 +223,12 @@ On Windows:
 [Monocypher] is vendored in `external/monocypher/`.\
 The others are fetched with `FetchContent` at configure time, from files in `cmake/`:
 
-| Dependency | Where | Version | When |
-|---|---|---|---|
-| [nlohmann/json] | `cmake/json.cmake` | `v3.11.3` | always |
-| [Monocypher] | `external/monocypher/` | `4.0.3` | `DATACOE_ENCRYPTION=ON` |
-| [logcoe] | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
-| [testcoe] (and [Google Test]) | `cmake/testcoe.cmake` | `v0.3.0` | `DATACOE_BUILD_TESTS=ON` |
+| Dependency | For | Where | Version | When |
+|---|---|---|---|---|
+| [nlohmann/json] | JSON | `cmake/json.cmake` | `v3.11.3` | always |
+| [Monocypher] | encryption | `external/monocypher/` | `4.0.3` | `DATACOE_ENCRYPTION=ON` |
+| [logcoe] | logging | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
+| [testcoe] (and [Google Test]) | tests | `cmake/testcoe.cmake` | `v0.3.0` | `DATACOE_BUILD_TESTS=ON` |
 
 A dependency is not fetched again if its target already exists (`nlohmann_json::nlohmann_json`, `logcoe`,
 `testcoe`).\
