@@ -214,8 +214,8 @@ Every `load` returns one complete save, and the last save wins.
 
 On Windows:
 - A save can rename over a file that is being loaded.
-- The rename, the flush's reopen of the temp file and `load` retry on access denied and sharing violation, up to
-  about 1 second.
+- The rename, the flush's reopen of the temp file and `load` retry on access denied and sharing violation, each up
+  to about 1 second.
 - A read-only target returns the same error code, so a save to it also stalls for about 1 second.
 
 ## Dependencies
