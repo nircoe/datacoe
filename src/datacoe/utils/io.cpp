@@ -57,7 +57,8 @@ namespace datacoe
             }
 #endif
 
-            [[nodiscard]] std::error_code flush_to_disk(const std::filesystem::path &path)
+            [[nodiscard]] std::error_code flush_to_disk(const std::filesystem::path &path,
+                                                        [[maybe_unused]] std::string_view method)
             {
 #if defined(_WIN32)
                 HANDLE file = INVALID_HANDLE_VALUE;
@@ -82,12 +83,18 @@ namespace datacoe
 
     #if defined(__APPLE__)
                 // fsync on macOS stops at the drive's own cache. Some file systems don't support F_FULLFSYNC.
-                const bool flushed = fcntl(file, F_FULLFSYNC) != -1 || fsync(file) == 0;
+                const int full_flush_code = fcntl(file, F_FULLFSYNC) != -1 ? 0 : errno;
+                const bool flushed = full_flush_code == 0 || fsync(file) == 0;
     #else
                 const bool flushed = fsync(file) == 0;
     #endif
                 const int code = flushed ? 0 : errno;
                 close(file);
+    #if defined(__APPLE__)
+                if (full_flush_code != 0)
+                    logcoe::warning(std::format("{}: F_FULLFSYNC failed on {}, used fsync: {}", method, path_text(path),
+                                                std::generic_category().message(full_flush_code)));
+    #endif
                 return {code, std::generic_category()};
 #endif
             }
@@ -233,7 +240,7 @@ namespace datacoe
                 {
                     const auto folder = parent.empty() ? std::filesystem::path(".") : parent;
                     const auto ec = should_fail(fail_point::flush_folder) ? std::make_error_code(std::errc::io_error)
-                                                                          : flush_to_disk(folder);
+                                                                          : flush_to_disk(folder, method);
                     if (ec)
                         logcoe::warning(
                             std::format("{}: could not flush folder {}: {}", method, path_text(folder), ec.message()));
@@ -393,7 +400,7 @@ namespace datacoe
                                    std::format("{}: could not write file: {}", method, path_text(tmp))));
 
                 ec = should_fail(fail_point::flush_file) ? std::make_error_code(std::errc::io_error)
-                                                         : flush_to_disk(tmp);
+                                                         : flush_to_disk(tmp, method);
                 if (ec)
                     return std::unexpected(
                         make_error(error_code::file_write_failure,

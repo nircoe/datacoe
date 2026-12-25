@@ -98,8 +98,8 @@ Only the rename replaces the old save, so a crash, a power cut or a write error 
 A power cut leaves the old save or the new one, never a partial file.\
 A failed save removes its temp file.
 
-The file is flushed with `fsync` on Linux, `F_FULLFSYNC` on macOS (`fsync` if that fails) and `FlushFileBuffers` on
-Windows.\
+The file is flushed with `fsync` on Linux, `F_FULLFSYNC` on macOS and `FlushFileBuffers` on Windows.\
+If `F_FULLFSYNC` fails, macOS uses `fsync` and logs a warning.\
 After the rename, Linux and macOS flush the folder too.\
 If that fails, `save` still succeeds and only logs a warning.\
 Windows renames with `MOVEFILE_WRITE_THROUGH`.\
