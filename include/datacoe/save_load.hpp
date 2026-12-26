@@ -5,15 +5,19 @@
 #include <datacoe/utils/crypto.hpp>
 #include <datacoe/utils/error.hpp>
 #include <datacoe/utils/io.hpp>
+#include <datacoe/utils/work_queue.hpp>
 #include <datacoe_config.hpp>
 #include <nlohmann/json.hpp>
 #include <exception>
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #if DATACOE_LOGGING
@@ -30,16 +34,15 @@ namespace datacoe
         template <typename T>
         [[nodiscard]] std::expected<void, error> save_file(const std::filesystem::path &path,
                                                            const T &data,
-                                                           const encryption_key *key)
+                                                           const encryption_key *key,
+                                                           std::string_view method)
         {
-            static_assert(saveable<T>,
-                          "datacoe::save<T>: T is not saveable. It needs a default constructor, copy support and "
-                          "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
+            static_assert(saveable<T>, "T is not saveable. It needs a default constructor, copy support and "
+                                       "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
 
             if constexpr (saveable<T>)
             {
-                constexpr std::string_view NAME = "datacoe::save()";
-                logcoe::debug(std::format("{}: saving to {}", NAME, path_text(path)));
+                logcoe::debug(std::format("{}: saving to {}", method, path_text(path)));
 
                 std::string text;
                 try
@@ -55,20 +58,20 @@ namespace datacoe
                 catch (const std::exception &e)
                 {
                     return std::unexpected(
-                        make_error(error_code::serialization_failure, std::format("{}: {}", NAME, e.what())));
+                        make_error(error_code::serialization_failure, std::format("{}: {}", method, e.what())));
                 }
 
                 if (key)
                 {
-                    auto encrypted = encrypt(text, *key, NAME);
+                    auto encrypted = encrypt(text, *key, method);
                     if (!encrypted) return std::unexpected(encrypted.error());
                     text = std::move(*encrypted);
                 }
 
-                auto written = write_file(path, text, NAME);
+                auto written = write_file(path, text, method);
                 if (!written) return std::unexpected(written.error());
 
-                logcoe::info(std::format("{}: saved {} ({} bytes, encrypted {})", NAME, path_text(path), text.size(),
+                logcoe::info(std::format("{}: saved {} ({} bytes, encrypted {})", method, path_text(path), text.size(),
                                          key ? "yes" : "no"));
                 return {};
             }
@@ -80,24 +83,24 @@ namespace datacoe
 
         // The body sits in an if constexpr for the same reason as in save_file.
         template <typename T>
-        [[nodiscard]] std::expected<T, error> load_file(const std::filesystem::path &path, const encryption_key *key)
+        [[nodiscard]] std::expected<T, error> load_file(const std::filesystem::path &path,
+                                                        const encryption_key *key,
+                                                        std::string_view method)
         {
-            static_assert(saveable<T>,
-                          "datacoe::load<T>: T is not saveable. It needs a default constructor, copy support and "
-                          "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
+            static_assert(saveable<T>, "T is not saveable. It needs a default constructor, copy support and "
+                                       "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
 
             if constexpr (saveable<T>)
             {
-                constexpr std::string_view NAME = "datacoe::load()";
-                logcoe::debug(std::format("{}: loading from {}", NAME, path_text(path)));
+                logcoe::debug(std::format("{}: loading from {}", method, path_text(path)));
 
-                auto contents = read_file(path, NAME);
+                auto contents = read_file(path, method);
                 if (!contents) return std::unexpected(contents.error());
 
                 const auto bytes = contents->size();
                 if (key)
                 {
-                    auto plain = decrypt(*contents, *key, NAME);
+                    auto plain = decrypt(*contents, *key, method);
                     if (!plain) return std::unexpected(plain.error());
                     contents = std::move(plain);
                 }
@@ -108,7 +111,7 @@ namespace datacoe
                         std::format(
                             "{}: the file is encrypted, pass the key to load it. Encrypted saves from older datacoe "
                             "versions can't be read",
-                            NAME)));
+                            method)));
                 }
 
                 nlohmann::json j;
@@ -119,7 +122,7 @@ namespace datacoe
                 catch (const std::exception &e)
                 {
                     return std::unexpected(
-                        make_error(error_code::parse_failure, std::format("{}: {}", NAME, e.what())));
+                        make_error(error_code::parse_failure, std::format("{}: {}", method, e.what())));
                 }
 
                 std::optional<T> value;
@@ -130,10 +133,10 @@ namespace datacoe
                 catch (const std::exception &e)
                 {
                     return std::unexpected(
-                        make_error(error_code::deserialization_failure, std::format("{}: {}", NAME, e.what())));
+                        make_error(error_code::deserialization_failure, std::format("{}: {}", method, e.what())));
                 }
 
-                logcoe::info(std::format("{}: loaded {} ({} bytes, encrypted {})", NAME, path_text(path), bytes,
+                logcoe::info(std::format("{}: loaded {} ({} bytes, encrypted {})", method, path_text(path), bytes,
                                          key ? "yes" : "no"));
                 return std::move(*value);
             }
@@ -142,12 +145,54 @@ namespace datacoe
                 return std::unexpected(error{});
             }
         }
+
+        // Made absolute at the call, so changing the working folder later doesn't move the save. A path without a file
+        // name stays as is, because absolute() can turn it into one that gives a different error.
+        [[nodiscard]] inline std::filesystem::path absolute_path(std::filesystem::path path)
+        {
+            const auto filename = path.filename();
+            if (filename.empty() || filename == "." || filename == "..") return path;
+
+            std::error_code ec;
+            auto absolute = std::filesystem::absolute(path, ec);
+            return ec ? path : absolute;
+        }
+
+        template <typename T>
+        [[nodiscard]] std::future<std::expected<void, error>> queue_save(std::filesystem::path path,
+                                                                         T &&data,
+                                                                         std::optional<encryption_key> key)
+        {
+            constexpr std::string_view METHOD = "datacoe::save_async()";
+
+            if constexpr (saveable<T>)
+            {
+                // Shared, because std::function needs a lambda that can be copied.
+                auto task = std::make_shared<std::packaged_task<std::expected<void, error>()>>(
+                    [path = absolute_path(std::move(path)), data = std::move(data), key]() mutable
+                    {
+                        // The future keeps this lambda alive, the local frees the data when the save ends.
+                        const T local = std::move(data);
+                        return save_file(path, local, key ? &*key : nullptr, METHOD);
+                    });
+                auto result = task->get_future();
+                queue_work([task]() { (*task)(); });
+                return result;
+            }
+            else
+            {
+                // Never runs, it only shows the static_assert message of save_file.
+                [[maybe_unused]] const auto failed = save_file(path, data, nullptr, METHOD);
+                return {};
+            }
+        }
     } // namespace internal
 
     template <typename T>
     [[nodiscard]] std::expected<void, error> save(const std::filesystem::path &path, const T &data)
     {
-        return internal::save_file(path, data, nullptr);
+        wait_for_pending();
+        return internal::save_file(path, data, nullptr, "datacoe::save()");
     }
 
     template <typename T>
@@ -155,18 +200,35 @@ namespace datacoe
                                                   const T &data,
                                                   const encryption_key &key)
     {
-        return internal::save_file(path, data, &key);
+        wait_for_pending();
+        return internal::save_file(path, data, &key, "datacoe::save()");
+    }
+
+    template <typename T>
+    [[nodiscard]] std::future<std::expected<void, error>> save_async(std::filesystem::path path, T data)
+    {
+        return internal::queue_save<T>(std::move(path), std::move(data), std::nullopt);
+    }
+
+    template <typename T>
+    [[nodiscard]] std::future<std::expected<void, error>> save_async(std::filesystem::path path,
+                                                                     T data,
+                                                                     const encryption_key &key)
+    {
+        return internal::queue_save<T>(std::move(path), std::move(data), key);
     }
 
     template <typename T>
     [[nodiscard]] std::expected<T, error> load(const std::filesystem::path &path)
     {
-        return internal::load_file<T>(path, nullptr);
+        wait_for_pending();
+        return internal::load_file<T>(path, nullptr, "datacoe::load()");
     }
 
     template <typename T>
     [[nodiscard]] std::expected<T, error> load(const std::filesystem::path &path, const encryption_key &key)
     {
-        return internal::load_file<T>(path, &key);
+        wait_for_pending();
+        return internal::load_file<T>(path, &key, "datacoe::load()");
     }
 } // namespace datacoe

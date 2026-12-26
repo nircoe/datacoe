@@ -29,6 +29,8 @@ if(DATACOE_BUILD_TESTS)
     datacoe_fetch_testcoe()
 endif()
 
+find_package(Threads REQUIRED)
+
 datacoe_generate_config_header()
 
 add_subdirectory(include)
