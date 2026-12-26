@@ -52,6 +52,7 @@ Rules for your own data:
 - Number conversion is as lenient as [nlohmann]'s.\
   A hand-edited `12.9` loads as `12`, `true` as `1`, and out-of-range numbers are not rejected.\
   For strict loading, write your own `from_json`.
+- `std::optional` members don't work with the macro yet, the struct does not compile.
 - To store several types, compose them into one struct (each nested struct needs its own macro call and a default
   constructor) or use one file per concern.
 
@@ -225,7 +226,7 @@ The others are fetched with `FetchContent` at configure time, from files in `cma
 
 | Dependency | For | Where | Version | When |
 |---|---|---|---|---|
-| [nlohmann/json] | JSON | `cmake/json.cmake` | `v3.11.3` | always |
+| [nlohmann/json] | JSON | `cmake/json.cmake` | `v3.12.0` | always |
 | [Monocypher] | encryption | `external/monocypher/` | `4.0.3` | `DATACOE_ENCRYPTION=ON` |
 | [logcoe] | logging | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
 | [testcoe] (and [Google Test]) | tests | `cmake/testcoe.cmake` | `v0.3.0` | `DATACOE_BUILD_TESTS=ON` |

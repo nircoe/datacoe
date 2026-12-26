@@ -6,11 +6,15 @@ function(datacoe_fetch_json)
 
     message(STATUS "[datacoe] Fetching json from source...")
 
+    # CMake 3.24 and newer warn about URL downloads without this policy
+    if(POLICY CMP0135)
+        cmake_policy(SET CMP0135 NEW)
+    endif()
+
     FetchContent_Declare(
         json
-        GIT_REPOSITORY https://github.com/nlohmann/json.git
-        GIT_TAG v3.11.3
-        GIT_SHALLOW TRUE
+        URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+        URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
     )
     FetchContent_MakeAvailable(json)
 endfunction()

@@ -51,7 +51,7 @@ jobs:
       with:
         key: ccache-${{ runner.os }}-${{ matrix.compiler }}-${{
           hashFiles('cmake/testcoe.cmake', 'external/monocypher/monocypher.c', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
-        restore-keys: ccache-${{ runner.os }}-${{ matrix.compiler }}-
+        restore-keys: ccache-${{ runner.os }}-${{ matrix.compiler }}
 
     - name: Configure CMake
       run: |
@@ -100,7 +100,7 @@ jobs:
       with:
         key: ccache-${{ runner.os }}-coverage-${{
           hashFiles('cmake/testcoe.cmake', 'external/monocypher/monocypher.c', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
-        restore-keys: ccache-${{ runner.os }}-coverage-
+        restore-keys: ccache-${{ runner.os }}-coverage
 
     - name: Install gcovr
       run: pipx install gcovr==8.9
