@@ -1,6 +1,7 @@
 #pragma once
 
 #include <datacoe/encryption_key.hpp>
+#include <datacoe/saveable.hpp>
 #include <datacoe/utils/error.hpp>
 #include <datacoe/utils/fail_point.hpp>
 #include <gtest/gtest.h>
@@ -34,7 +35,7 @@ namespace test_utils
 
         bool operator==(const player_save &) const = default;
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(player_save, nickname, highscore, unlocked)
+    DATACOE_SAVEABLE(player_save, nickname, highscore, unlocked)
 
     struct measurement_save
     {
@@ -42,7 +43,13 @@ namespace test_utils
 
         bool operator==(const measurement_save &) const = default;
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(measurement_save, value)
+    DATACOE_SAVEABLE(measurement_save, value)
+
+    struct nlohmann_macro_save
+    {
+        int value = 0;
+    };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(nlohmann_macro_save, value)
 
     struct throwing_save
     {
