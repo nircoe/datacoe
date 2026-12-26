@@ -5,6 +5,7 @@ add_library(datacoe
     datacoe/utils/paths.cpp
     datacoe/utils/random.cpp
     datacoe/utils/task_thread.cpp
+    datacoe/utils/work_queue.cpp
 )
 
 target_link_libraries(datacoe
