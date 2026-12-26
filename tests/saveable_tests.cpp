@@ -21,8 +21,9 @@ class SaveableTests : public ::testing::Test
 
 TEST_F(SaveableTests, ConceptSatisfaction)
 {
-    // Test 1: type with the macro is saveable
+    // Test 1: type with DATACOE_SAVEABLE or nlohmann's own macro is saveable
     static_assert(saveable<player_save>);
+    static_assert(saveable<nlohmann_macro_save>);
 
     // Test 2: hand-written conversions count, detection is compile-time only so throwing is fine
     static_assert(saveable<throwing_save>);

@@ -34,8 +34,7 @@ namespace datacoe
         {
             static_assert(saveable<T>,
                           "datacoe::save<T>: T is not saveable. It needs a default constructor, copy support and "
-                          "to_json/from_json, add NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(T, members...) "
-                          "right after the struct");
+                          "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
 
             if constexpr (saveable<T>)
             {
@@ -85,8 +84,7 @@ namespace datacoe
         {
             static_assert(saveable<T>,
                           "datacoe::load<T>: T is not saveable. It needs a default constructor, copy support and "
-                          "to_json/from_json, add NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(T, members...) "
-                          "right after the struct");
+                          "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
 
             if constexpr (saveable<T>)
             {

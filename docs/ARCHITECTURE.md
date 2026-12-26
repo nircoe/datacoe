@@ -42,7 +42,9 @@ A header-only `save`/`load` API on top of a small compiled I/O layer, all in `na
 `saveable<T>` is the concept a struct has to satisfy to be saved.\
 It needs `std::semiregular<T>` (default constructible and copyable) plus [nlohmann]
 `to_json` and `from_json` that ADL can find.\
-Add `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(...)` right after the struct, in the same namespace.
+Add `DATACOE_SAVEABLE(Type, members...)` right after the struct, in the same namespace.\
+It is [nlohmann]'s `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT` under a datacoe name.\
+That macro and a hand-written `to_json`/`from_json` work too.
 
 Rules for your own data:
 - Members must own their data.\
