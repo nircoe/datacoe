@@ -66,7 +66,7 @@ namespace game
         int highscore = 0;
         std::vector<int> unlocked_levels;
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(save_data, nickname, highscore, unlocked_levels)
+    DATACOE_SAVEABLE(save_data, nickname, highscore, unlocked_levels)
 }
 ```
 
