@@ -22,7 +22,8 @@ namespace datacoe
             flush_folder,
             executable_path,
             home_lookup,
-            random_bytes
+            random_bytes,
+            thread_start
         };
 
 #if DATACOE_FAIL_POINTS

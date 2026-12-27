@@ -6,6 +6,11 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# CMake 3.24 and newer warn about URL downloads without this policy
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+
 include(FetchContent)
 include(cmake/datacoe_config.cmake)
 
@@ -28,6 +33,8 @@ datacoe_fetch_json()
 if(DATACOE_BUILD_TESTS)
     datacoe_fetch_testcoe()
 endif()
+
+find_package(Threads REQUIRED)
 
 datacoe_generate_config_header()
 

@@ -1,15 +1,21 @@
 #include <datacoe/save_load.hpp>
+#include <datacoe/utils/work_queue.hpp>
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <atomic>
+#include <chrono>
 #include <climits>
+#include <expected>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -47,6 +53,20 @@ namespace
         const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, expected);
+    }
+
+    // Blocks the work queue until the returned promise gets a value or is destroyed
+    [[nodiscard]] std::promise<void> hold_work_queue()
+    {
+        std::promise<void> release;
+        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        return release;
+    }
+
+    template <typename T>
+    bool is_ready(const std::future<T> &future)
+    {
+        return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
 
     constexpr int WRITER_COUNT = 4;
@@ -164,6 +184,9 @@ class SaveLoadTests : public ::testing::Test
 {
 protected:
     temp_dir m_dir;
+
+    // Queued work must not outlive its test
+    void TearDown() override { wait_for_pending(); }
 };
 
 //==============================================================================
@@ -657,4 +680,480 @@ TEST_F(SaveLoadTests, ConcurrentSaveAndLoadEncrypted)
     if constexpr (!DATACOE_ENCRYPTION) GTEST_SKIP() << "needs DATACOE_ENCRYPTION";
 
     run_concurrent_save_and_load(m_dir, "concurrent.sav", true);
+}
+
+//==============================================================================
+//                                 Async Save
+//==============================================================================
+
+TEST_F(SaveLoadTests, AsyncRoundTrip)
+{
+    // Test 1: plain
+    {
+        const auto path = m_dir / "plain.json";
+        const player_save data{"nir", 42, {1, 2}};
+
+        const auto saved = save_async(path, data).get();
+
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        expect_loads(path, data);
+    }
+
+    // Test 2: encrypted
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto path = m_dir / "encrypted.sav";
+        const player_save data{"nir", 42, {1, 2}};
+
+        const auto saved = save_async(path, data, TEST_KEY).get();
+
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        EXPECT_TRUE(read_text(path).starts_with(ENCRYPTED_PREFIX));
+        expect_loads(path, data, true);
+    }
+
+    // Test 3: changing the struct and the key after the call doesn't change the save
+    {
+        const auto path = m_dir / "changed.sav";
+        const player_save original{"original", 1, {1}};
+        auto data = original;
+        auto key = TEST_KEY;
+        auto release = hold_work_queue();
+
+        auto saving = DATACOE_ENCRYPTION ? save_async(path, data, key) : save_async(path, data);
+        data = player_save{"changed", 2, {2}};
+        key = OTHER_KEY;
+        release.set_value();
+
+        const auto saved = saving.get();
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        expect_loads(path, original, DATACOE_ENCRYPTION);
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncOrder)
+{
+    // Test 1: the last of many saves to one path stays, and wait_for_pending waits for all of them
+    {
+        constexpr int SAVES = 50;
+        const auto path = m_dir / "many.json";
+        std::vector<std::future<std::expected<void, error>>> saving;
+
+        for (int i = 0; i < SAVES; ++i)
+            saving.push_back(save_async(path, make_payload(0, i)));
+        wait_for_pending();
+
+        for (auto &future : saving)
+        {
+            ASSERT_TRUE(is_ready(future));
+            const auto saved = future.get();
+            EXPECT_TRUE(saved.has_value()) << saved.error().message;
+        }
+        expect_loads(path, make_payload(0, SAVES - 1));
+        EXPECT_TRUE(temp_files(path).empty());
+    }
+
+    const player_save big{std::string(4 * 1024 * 1024, 'x'), 1, {}};
+
+    // Test 2: a save after a big async one stays
+    {
+        const auto path = m_dir / "save_after.json";
+        const player_save second{"second", 2, {}};
+
+        auto saving = save_async(path, big);
+        const auto saved = save(path, second);
+
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        EXPECT_TRUE(saving.get().has_value());
+        expect_loads(path, second);
+    }
+
+    // Test 3: a load right after an async save sees the new data
+    {
+        const auto path = m_dir / "load_after.json";
+        expect_round_trip(path, player_save{"old", 1, {}});
+
+        auto saving = save_async(path, big);
+        expect_loads(path, big);
+
+        EXPECT_TRUE(saving.get().has_value());
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncErrors)
+{
+    // Test 1: a failed write reaches the future and the old save stays
+    {
+        const auto path = m_dir / "write_fails.json";
+        const player_save original{"original", 1, {}};
+        expect_round_trip(path, original);
+
+        {
+            const fail_point_guard guard(internal::fail_point::write_file);
+            const auto result = save_async(path, player_save{"new", 2, {}}).get();
+
+            ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::file_write_failure));
+            EXPECT_TRUE(result.error().message.starts_with("datacoe::save_async()"));
+        }
+        expect_loads(path, original);
+    }
+
+    // Test 2: a NaN value reaches the future and the old save stays
+    {
+        const auto path = m_dir / "nan.json";
+        const measurement_save good{1.5};
+        const auto saved = save(path, good);
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+
+        const auto result = save_async(path, measurement_save{std::numeric_limits<double>::quiet_NaN()}).get();
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::serialization_failure));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::save_async()"));
+
+        const auto loaded = load<measurement_save>(path);
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, good);
+    }
+
+    // Test 3: a path without a file name gives the same error code as save
+    for (const auto &path : {std::filesystem::path(), m_dir / "dir" / ".."})
+    {
+        SCOPED_TRACE(path.string());
+        const auto blocking = save(path, player_save{});
+        ASSERT_FALSE(blocking.has_value());
+
+        const auto result = save_async(path, player_save{}).get();
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, blocking.error().code));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::save_async()"));
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncRelativePath)
+{
+    const auto other = m_dir / "other";
+    std::filesystem::create_directory(other);
+    const current_path_guard guard(m_dir.path());
+    ASSERT_FALSE(guard.error()) << guard.error().message();
+
+    // Test 1: the save goes to the working folder of the call, not the one at the time of the write
+    {
+        auto release = hold_work_queue();
+
+        auto saving = save_async("relative.json", player_save{"nir", 1, {}});
+        std::filesystem::current_path(other);
+        release.set_value();
+
+        const auto saved = saving.get();
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        EXPECT_TRUE(std::filesystem::exists(m_dir / "relative.json"));
+        EXPECT_FALSE(std::filesystem::exists(other / "relative.json"));
+    }
+
+    // Test 2: the load reads from the working folder of the call, not the one at the time of the read
+    {
+        const player_save here{"here", 1, {}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(m_dir / "relative_load.json", here));
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(other / "relative_load.json", player_save{"there", 2, {}}));
+        std::filesystem::current_path(m_dir.path());
+
+        auto release = hold_work_queue();
+
+        auto loading = load_async<player_save>("relative_load.json");
+        std::filesystem::current_path(other);
+        release.set_value();
+
+        const auto loaded = loading.get();
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, here);
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncWithoutThread)
+{
+    const auto path = m_dir / "save.json";
+    const player_save data{"nir", 42, {}};
+    internal::stop_work_thread();
+
+    // Test 1: the save is done when the call returns
+    {
+        const fail_point_guard guard(internal::fail_point::thread_start);
+        auto saving = save_async(path, data);
+
+        ASSERT_TRUE(is_ready(saving));
+        const auto saved = saving.get();
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        expect_loads(path, data);
+    }
+
+    // Test 2: the load is done when the call returns
+    {
+        const fail_point_guard guard(internal::fail_point::thread_start);
+        auto loading = load_async<player_save>(path);
+
+        ASSERT_TRUE(is_ready(loading));
+        const auto loaded = loading.get();
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+
+    // Test 3: the next call starts the thread again
+    {
+        std::thread::id work_id;
+        internal::queue_work([&work_id]() { work_id = std::this_thread::get_id(); });
+        wait_for_pending();
+
+        EXPECT_NE(work_id, std::thread::id());
+        EXPECT_NE(work_id, std::this_thread::get_id());
+    }
+}
+
+#if DATACOE_LOGGING
+TEST_F(SaveLoadTests, FailedThreadStartLogsWarning)
+{
+    std::ostringstream output;
+    internal::stop_work_thread();
+    logcoe::initialize(logcoe::LogLevel::WARNING);
+    logcoe::setConsoleOutput(output);
+
+    // Test 1: every failed call warns, not only the first
+    {
+        const fail_point_guard guard(internal::fail_point::thread_start);
+        for (int i = 0; i < 2; ++i)
+            EXPECT_TRUE(save_async(m_dir / "save.json", player_save{}).get().has_value());
+    }
+    logcoe::shutdown();
+
+    const auto text = output.str();
+    const std::string warning = "could not start the work thread";
+    const auto first = text.find(warning);
+    ASSERT_NE(first, std::string::npos);
+    EXPECT_NE(text.find(warning, first + 1), std::string::npos);
+}
+#endif
+
+TEST_F(SaveLoadTests, AsyncQueuedTask)
+{
+    // Test 1: an exception from the work reaches the future
+    {
+        auto failing = internal::queue_task<int>([]() -> int { throw std::runtime_error("failing work"); });
+
+        EXPECT_THROW(static_cast<void>(failing.get()), std::runtime_error);
+    }
+
+    // Test 2: what the work holds is freed once it has run, while the future is still alive
+    {
+        const auto held = std::make_shared<int>(1);
+        auto running = internal::queue_task<int>([held]() { return *held; });
+        wait_for_pending();
+
+        EXPECT_EQ(held.use_count(), 1);
+        EXPECT_EQ(running.get(), 1);
+    }
+}
+
+//==============================================================================
+//                                 Async Load
+//==============================================================================
+
+TEST_F(SaveLoadTests, AsyncLoadRoundTrip)
+{
+    // Test 1: plain
+    {
+        const auto path = m_dir / "plain.json";
+        const player_save data{"nir", 42, {1, 2}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data));
+
+        const auto loaded = load_async<player_save>(path).get();
+
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+
+    // Test 2: encrypted
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto path = m_dir / "encrypted.sav";
+        const player_save data{"nir", 42, {1, 2}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data, true));
+
+        const auto loaded = load_async<player_save>(path, TEST_KEY).get();
+
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+
+    // Test 3: changing the key after the call doesn't change the load
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto path = m_dir / "changed_key.sav";
+        const player_save data{"nir", 42, {1, 2}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data, true));
+
+        auto key = TEST_KEY;
+        auto release = hold_work_queue();
+
+        auto loading = load_async<player_save>(path, key);
+        key = OTHER_KEY;
+        release.set_value();
+
+        const auto loaded = loading.get();
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncLoadOrder)
+{
+    const auto path = m_dir / "save.json";
+    const player_save old_data{"old", 1, {}};
+    const player_save new_data{"new", 2, {}};
+    ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, old_data));
+
+    // Test 1: a load queued before a save sees the old data, one queued after it sees the new data
+    {
+        auto release = hold_work_queue();
+
+        auto loading_before = load_async<player_save>(path);
+        auto saving = save_async(path, new_data);
+        auto loading_after = load_async<player_save>(path);
+        release.set_value();
+
+        const auto before = loading_before.get();
+        ASSERT_TRUE(before.has_value()) << before.error().message;
+        EXPECT_EQ(*before, old_data);
+
+        const auto after = loading_after.get();
+        ASSERT_TRUE(after.has_value()) << after.error().message;
+        EXPECT_EQ(*after, new_data);
+        EXPECT_TRUE(saving.get().has_value());
+    }
+
+    // Test 2: load waits for a queued load
+    {
+        auto release = hold_work_queue();
+        auto loading = load_async<player_save>(path);
+
+        const std::jthread releaser(
+            [&release]
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                release.set_value();
+            });
+        const auto loaded = load<player_save>(path);
+
+        EXPECT_TRUE(is_ready(loading));
+        EXPECT_TRUE(loaded.has_value()) << loaded.error().message;
+    }
+
+    // Test 3: wait_for_pending waits for all the loads
+    {
+        constexpr int LOADS = 50;
+        std::vector<std::future<std::expected<player_save, error>>> loading;
+
+        for (int i = 0; i < LOADS; ++i)
+            loading.push_back(load_async<player_save>(path));
+        wait_for_pending();
+
+        for (auto &future : loading)
+        {
+            ASSERT_TRUE(is_ready(future));
+            const auto loaded = future.get();
+            ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+            EXPECT_EQ(*loaded, new_data);
+        }
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncLoadErrors)
+{
+    const auto expect_async_error = [](const std::filesystem::path &path, error_code code)
+    {
+        SCOPED_TRACE(path.string());
+        const auto result = load_async<player_save>(path).get();
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, code));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::load_async()")) << result.error().message;
+    };
+
+    // Test 1: nonexistent file
+    expect_async_error(m_dir / "missing.json", error_code::file_not_found);
+
+    // Test 2: not JSON
+    {
+        const auto path = m_dir / "not_json.json";
+        write_text(path, "not json");
+
+        expect_async_error(path, error_code::parse_failure);
+    }
+
+    // Test 3: an encrypted file without a key
+    {
+        const auto path = m_dir / "encrypted.sav";
+        write_text(path, ENCRYPTED_PREFIX + "anything");
+
+        expect_async_error(path, error_code::encryption_mismatch);
+    }
+
+    // Test 4: a path without a file name gives the same error code as load
+    for (const auto &path : {std::filesystem::path(), m_dir / "dir" / ".."})
+    {
+        const auto blocking = load<player_save>(path);
+        ASSERT_FALSE(blocking.has_value());
+
+        expect_async_error(path, blocking.error().code);
+    }
+}
+
+TEST_F(SaveLoadTests, ConcurrentAsyncSaveAndLoad)
+{
+    constexpr int THREAD_COUNT = 4;
+    constexpr int ITERATIONS = 25;
+
+    const auto shared_path = m_dir / "shared.json";
+    ASSERT_NO_FATAL_FAILURE(expect_round_trip(shared_path, make_payload(0, 0)));
+
+    std::atomic<bool> go = false;
+    std::vector<thread_result> results(THREAD_COUNT);
+    std::vector<std::jthread> threads;
+
+    for (int t = 0; t < THREAD_COUNT; ++t)
+    {
+        threads.emplace_back(
+            [&, t]
+            {
+                while (!go)
+                    std::this_thread::yield();
+                auto &result = results[static_cast<std::size_t>(t)];
+                const auto own_path = m_dir / std::format("own_{}.json", t);
+
+                for (int i = 0; i < ITERATIONS; ++i)
+                {
+                    const auto data = make_payload(t, i);
+                    auto saving_own = save_async(own_path, data);
+                    auto loading_own = load_async<player_save>(own_path);
+                    auto saving_shared = save_async(shared_path, data);
+                    auto loading_shared = load_async<player_save>(shared_path);
+                    const auto saved = save(shared_path, data);
+                    const auto loaded = load<player_save>(shared_path);
+                    wait_for_pending();
+
+                    const auto own = loading_own.get();
+                    const auto shared = loading_shared.get();
+                    if (saving_own.get() && saving_shared.get() && saved && own && *own == data && shared &&
+                        is_consistent(*shared) && loaded && is_consistent(*loaded))
+                        ++result.ok_count;
+                    else if (result.first_problem.empty())
+                        result.first_problem =
+                            std::format("iteration {}: {}", i, own ? "wrong result" : own.error().message);
+                }
+            });
+    }
+
+    go = true;
+    for (auto &thread : threads)
+        thread.join();
+
+    for (const auto &result : results)
+        EXPECT_EQ(result.ok_count, ITERATIONS) << result.first_problem;
 }

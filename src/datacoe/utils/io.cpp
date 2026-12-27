@@ -309,6 +309,13 @@ namespace datacoe
             }
         }
 
+        bool has_file_name(const std::filesystem::path &path)
+        {
+            const auto filename = path.filename();
+
+            return !filename.empty() && filename != "." && filename != "..";
+        }
+
         std::expected<std::string, error> read_file(const std::filesystem::path &path, std::string_view method)
         {
             try
@@ -363,8 +370,7 @@ namespace datacoe
             try
             {
                 throw_if_failing(fail_point::write_file);
-                const auto filename = path.filename();
-                if (filename.empty() || filename == "." || filename == "..")
+                if (!has_file_name(path))
                     return std::unexpected(
                         make_error(error_code::invalid_argument,
                                    std::format("{}: path has no file name: {}", method, path_text(path))));

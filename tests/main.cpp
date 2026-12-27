@@ -17,11 +17,13 @@ int print_help()
     std::cout << "  CryptoTests              - Encryption with a key and OS random bytes tests" << std::endl;
     std::cout << "  IoTests                  - Internal file I/O tests" << std::endl;
     std::cout << "  PathsTests               - Save location helper tests" << std::endl;
+    std::cout << "  TaskThreadTests          - Internal task thread tests" << std::endl;
     std::cout << "  SaveLoadTests            - Save and load API tests" << std::endl;
     std::cout << "  IntegrationTests         - Save and load workflow tests" << std::endl;
     std::cout << "  ErrorHandlingTests       - Error handling and recovery tests" << std::endl;
     std::cout << "  MemoryTests              - Memory usage tests" << std::endl;
     std::cout << "  PerformanceTests         - Performance benchmarks" << std::endl;
+    std::cout << "  ExitTests                - Queued work at program exit tests" << std::endl;
     std::cout << std::endl;
     std::cout << "Example usage:" << std::endl;
     std::cout << "  ./datacoe_tests --suite=SaveLoadTests" << std::endl;
@@ -36,8 +38,8 @@ int main(int argc, char **argv)
     std::cout << "====================================================" << std::endl;
     std::cout << std::endl;
     std::cout << "Comprehensive testing for datacoe." << std::endl;
-    std::cout << "Testing Core Module: saveable, crypto, io, paths, save_load" << std::endl;
-    std::cout << "Testing Cross-Cutting: integration, error handling, memory, performance" << std::endl;
+    std::cout << "Testing Core Module: saveable, crypto, io, paths, task_thread, save_load" << std::endl;
+    std::cout << "Testing Cross-Cutting: integration, error handling, memory, performance, exit" << std::endl;
     std::cout << std::endl;
 
     bool ask_for_all = false;

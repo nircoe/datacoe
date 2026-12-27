@@ -6,7 +6,7 @@ datacoe saves and loads a struct of your own as a JSON file, with optional encry
 
 ## Component Architecture
 
-A header-only `save`/`load` API on top of a small compiled I/O layer, all in `namespace datacoe`:
+A header-only `save`/`load` API on top of a small compiled work queue and I/O layer, all in `namespace datacoe`:
 
 <div align="center">
 <table>
@@ -21,7 +21,13 @@ A header-only `save`/`load` API on top of a small compiled I/O layer, all in `na
                    │
 ┌──────────────────▼──────────────────┐
 │             save / load             │
+│       save_async / load_async       │
 │       (datacoe/save_load.hpp)       │
+└──────────────────┬──────────────────┘
+                   │
+┌──────────────────▼──────────────────┐
+│       Work queue, one thread        │
+│        (src/datacoe/utils/)         │
 └──────────────────┬──────────────────┘
                    │
 ┌──────────────────▼──────────────────┐
@@ -47,6 +53,8 @@ It is [nlohmann]'s `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT` under a dat
 That macro and a hand-written `to_json`/`from_json` work too.
 
 Rules for your own data:
+- `to_json`, `from_json` and the default constructor run on the save thread with the async calls.\
+  They must use only their own value, engine work on loaded data happens after `get()`.
 - Members must own their data.\
   No `std::string_view`, pointers or other views, because `load` builds the value from a temporary json.
 - A struct derived from a saveable struct needs its own macro call.\
@@ -70,6 +78,20 @@ Rules for your own data:
   They stay if the write fails after that.
 - Exceptions from [nlohmann] and from reading or writing the file are caught and returned as an `error`.\
   Running out of memory is not always caught, for example while encrypting or decrypting.
+
+### Async calls (include/datacoe/save_load.hpp)
+
+| Function | Returns |
+|---|---|
+| `save_async(path, data[, key])` | `std::future<std::expected<void, error>>` |
+| `load_async<T>(path[, key])` | `std::future<std::expected<T, error>>` |
+| `wait_for_pending()` | Returns when every async call made before it is done |
+
+- `save_async` copies the path, the data and the key at the call.\
+  All JSON, encryption and disk work runs on the save thread.
+- Both async calls make the path absolute at the call, so changing the working folder later doesn't move the file.
+- They give the same error codes as `save` and `load`, through the future.\
+  An exception that is not turned into an `error`, such as running out of memory, comes out of `get()`.
 
 ### Errors (include/datacoe/utils/error.hpp)
 
@@ -189,6 +211,9 @@ Portable mode is saving under `executable_directory()`, datacoe has no switch fo
 
 ## Data Flow
 
+`save` and `load` wait for the queue, then do the work on the caller.\
+`save_async` and `load_async` queue the same work for the save thread.
+
 ```
 save(path, data[, key])                        load<T>(path[, key])
   data ──► json ──► text                         file ──► contents
@@ -208,8 +233,42 @@ save(path, data[, key])                        load<T>(path[, key])
 
 ## Thread Safety
 
-Concurrent `save` and `load` on one path are safe.\
+Concurrent `save` and `load` on one path are safe, with or without the async calls.\
 Every `load` returns one complete save, and the last save wins.
+
+### The save thread
+
+- One thread, started by the first async call.\
+  There is no setup or shutdown call.
+- The thread and queue belong to the module that links datacoe.\
+  An executable and a shared library that both link it have two queues, with no order between them.
+- One queue: async saves and loads run one at a time, in the order of the calls, for all files.
+- `save` and `load` first wait for the whole queue, queued loads included.\
+  So a `load` after `save_async` sees the new data.
+- The queue has no limit, saving faster than the disk writes keeps a copy of the data for each waiting save.
+- On the web, or if the thread can't start, the work runs on the caller and the future is ready when the call returns.
+- Don't call `save`, `load`, `save_async`, `load_async` or `wait_for_pending` from inside `to_json`, `from_json`,
+  the default constructor or a [logcoe] sink during queued work, it can deadlock.
+- The save thread has the platform's default stack size, 512 KB on macOS.\
+  A struct with a large inline array can overflow it, keep large data in a `std::vector`.
+- Set the locale before any `load_async`.\
+  A `setlocale` to a comma decimal point during a load can change the loaded floats without an error.
+- After an async call, a child made by `fork` without `exec` can hang in `save`, `load` and `exit`.
+
+### Program exit
+
+Call `wait_for_pending()` before `main` returns if you used `save_async` or `load_async`.
+
+- Queued work also finishes by itself on a normal exit.\
+  This is a safety net for plain structs only.\
+  With a static table in `to_json` or `from_json` (`NLOHMANN_JSON_SERIALIZE_ENUM` has one), skipping the wait can
+  crash at exit.
+- Stop any thread that saves before the program exits, or it can keep the program open.
+- A crash or a kill loses the queued saves, the last finished save stays whole.
+- Unloading a Windows DLL that used `save_async` or `load_async` is not supported, the save thread stays alive.
+- With [logcoe] `v0.1.1`, saving from a global's destructor can fail after [logcoe]'s statics are gone.
+
+### Files on disk
 
 - Each save writes its own temp file, `<path>.<token>.datacoe.tmp`.
 - Nothing cleans up a temp file left by a crash, it is safe to delete.\

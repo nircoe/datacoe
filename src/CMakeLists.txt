@@ -4,10 +4,13 @@ add_library(datacoe
     datacoe/utils/io.cpp
     datacoe/utils/paths.cpp
     datacoe/utils/random.cpp
+    datacoe/utils/task_thread.cpp
+    datacoe/utils/work_queue.cpp
 )
 
 target_link_libraries(datacoe
     PRIVATE
+        Threads::Threads
         $<$<BOOL:${DATACOE_ENCRYPTION}>:datacoe_monocypher>
         "$<$<PLATFORM_ID:Windows>:shell32;ole32;uuid;bcrypt>"
     PUBLIC

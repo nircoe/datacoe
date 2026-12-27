@@ -11,6 +11,7 @@ namespace datacoe
     namespace internal
     {
         [[nodiscard]] std::string path_text(const std::filesystem::path &path);
+        [[nodiscard]] bool has_file_name(const std::filesystem::path &path);
         [[nodiscard]] std::expected<std::string, error> read_file(const std::filesystem::path &path,
                                                                   std::string_view method);
         [[nodiscard]] std::expected<void, error> write_file(const std::filesystem::path &path,
