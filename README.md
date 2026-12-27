@@ -1,171 +1,473 @@
 # datacoe
 
-C++ library that saves and loads one struct of your own to a JSON file, with optional encryption and crash-safe writes.
+datacoe is a small, simple and generic C++ data management library template for game development,
+It provides functionalities for data persistence, serialization, and encryption.
 
-[![Windows](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml)
-[![Linux](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml)
-[![macOS](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml)
+[![Windows](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml/badge.svg?branch=main&event=push)](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml)
+[![Linux](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml/badge.svg?branch=main&event=push)](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml)
+[![macOS](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml/badge.svg?branch=main&event=push)](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml)
 
-## What is datacoe?
+## Current State - Refactoring towards a Generic Data API
 
-datacoe is a small save-game library for C++ games.\
-You define a struct, add one macro, and call `save` and `load`:
+This README describes the current `main` branch. datacoe is being refactored towards a generic,
+templated save/load API (in the `refactor/generic_data` branch), so parts of this README will be
+stale until that refactor lands.
 
-- The struct is written as JSON with [nlohmann/json](https://github.com/nlohmann/json)
-- A save writes a temp file and renames it over the old one, so a crash or a power cut never destroys the last save
-- A save waits for the disk and can take several ms, so don't save every frame
-- Save and load are thread-safe, the last save wins
-- A missing file on load is a normal result, so a first launch is easy to detect
-- Helpers find the right save folder on each platform
+---
 
-## Requirements
+## Table of Contents
+- [Overview](#overview)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Building and Usage](#building-and-usage)
+- [API Overview and Examples](#api-overview-and-examples)
+- [Dependencies](#dependencies)
+- [Testing](#testing)
+- [Continuous Integration](#continuous-integration)
+- [Repository Organization](#repository-organization)
+- [Version History](#version-history)
+- [Contributing](#contributing)
+- [Roadmap](#roadmap)
+- [License](#license)
 
-- Compiler: C++23 with `<expected>` and `<format>`
-- Build system: CMake 3.22+
-- Platforms: Windows, Linux, macOS
+## Overview
+
+The library offers a base implementation for data management tasks, including:
+
+- Reading and writing game data to files
+- Serialization and deserialization of game data using [nlohmann/json](https://github.com/nlohmann/json)
+- Encryption and decryption of data using [CryptoPP](https://github.com/weidai11/cryptopp) (With the help of [CryptoPP-CMake](https://github.com/abdes/cryptopp-cmake))
+- Test suite using [Google Test](https://github.com/google/googletest)
+
+[Back to top](#table-of-contents)
+
+## Features
+
+- Basic error handling for file operations
+- JSON-based serialization and deserialization
+- AES encryption for secure data storage
+- Memory-safe implementation
+- Extensive test suite including:
+  - Basic functionality
+  - Error handling
+  - Performance benchmarks
+  - Memory usage
+
+[Back to top](#table-of-contents)
+
+## Architecture
+
+The library follows a layered architecture:
+
+```
+┌─────────────────────────────────────┐
+│           Game Application          │
+└───────────────┬─────────────────────┘
+                │
+┌───────────────▼─────────────────────┐
+│           DataManager               │
+│  (High-level data management API)   │
+└───────────────┬─────────────────────┘
+                │
+┌───────────────▼─────────────────────┐
+│         DataReaderWriter            │
+│    (File I/O and Encryption)        │
+└───────────────┬─────────────────────┘
+                │
+┌───────────────▼─────────────────────┐
+│            GameData                 │
+│      (Data Structure Model)         │
+└─────────────────────────────────────┘
+```
+
+- **GameData**: Core data model with serialization/deserialization
+- **DataReaderWriter**: Handles reading/writing and encryption/decryption
+- **DataManager**: Provides high-level interface for game integration
+
+[Back to top](#table-of-contents)
+
+## Building and Usage
+
+### Prerequisites
+
+- CMake 3.14 or higher
+- C++17 compatible compiler
+- Git
+
+### Build Steps
+
+```bash
+# Clone the repository with submodules
+git clone --recurse-submodules https://github.com/yourusername/datacoe.git
+cd datacoe
+
+# Create a build directory
+mkdir build && cd build
+
+# Configure and build
+cmake ..
+cmake --build .
+
+# Run tests (optional)
+./tests/all_tests
+```
+
+### Integration Steps
+
+1. **Fork the Repository:**
+
+   Fork this repository to your own GitHub account.
+
+2. **Add as a Submodule:**
+
+   Add your forked repository as a Git submodule to your game project.
+
+3. **Modify the Files:**
+
+   Modify the `GameData.hpp/cpp` and `DataManager.hpp/cpp` files to include your game's data structures and logic.
+
+4. **Integrate into Your Project:**
+
+   There are two ways to integrate datacoe into your project:
+   
+   ### 4.1. Use as Subdirectory (Recommended for development)
+   
+   ```cmake
+   add_subdirectory(path/to/datacoe)
+   target_link_libraries(your_game_executable PRIVATE datacoe)
+   ```
+
+   ### 4.2. Install and Use with find_package (Better for distribution)
+   
+   ```cmake
+   # Build and install datacoe
+   cd path/to/datacoe
+   mkdir build && cd build
+   cmake ..
+   cmake --build .
+   cmake --install . --prefix <install_path>
+   
+   # In your project's CMakeLists.txt
+   find_package(datacoe REQUIRED)
+   target_link_libraries(your_game_executable PRIVATE datacoe)
+   ```
+
+[Back to top](#table-of-contents)
+
+## API Overview and Examples
+
+### Core Components
+
+The library consists of three main components:
+
+1. **GameData**: Represents the game's save data structure
+2. **DataReaderWriter**: Handles low-level file I/O, encryption, and decryption
+3. **DataManager**: High-level interface for managing game data (recommended entry point)
+
+### Basic Usage Examples
+
+#### Initialize and Save Game Data
+
+```cpp
+#include <datacoe/data_manager.hpp>
+
+datacoe::DataManager manager;
+bool loadSuccess = manager.init("save_game.json");
+// Note: When init() returns false, it indicates no existing save was found,
+// and a new default GameData instance was created internally
+
+// Create and set game data
+datacoe::GameData gameData;
+gameData.setNickname("Player1");
+gameData.setHighscore(1000);
+manager.setGamedata(gameData);
+
+// Save to disk
+bool saveSuccess = manager.saveGame();
+```
+
+#### Load Game Data
+
+```cpp
+#include <datacoe/data_manager.hpp>
+
+datacoe::DataManager manager;
+bool loadSuccess = manager.init("save_game.json");
+
+// Load from disk (this happens automatically on init, but can be called explicitly)
+manager.loadGame();
+
+// Access game data
+const datacoe::GameData& data = manager.getGamedata();
+std::string playerName = data.getNickname();
+int score = data.getHighscore();
+```
+
+#### Create New Game
+
+```cpp
+#include <datacoe/data_manager.hpp>
+
+datacoe::DataManager manager;
+bool loadSuccess = manager.init("save_game.json");
+
+// Reset to default values
+manager.newGame();
+
+// Create and set initial data
+datacoe::GameData gameData("NewPlayer", 0);
+manager.setGamedata(gameData);
+
+// Save the new game
+manager.saveGame();
+```
+
+### Extending for Your Game
+
+To adapt this library for your game, you'll need to modify the core components to fit your specific needs:
+
+1. **GameData**: 
+   - Update `game_data.hpp` and `game_data.cpp` with your game's data fields
+   - Modify the `toJson()` and `fromJson()` methods to handle your custom data
+
+2. **DataManager**:
+   - Extend `data_manager.hpp` and `data_manager.cpp` if you need additional management functionality
+   - Add game-specific methods for manipulating your custom data
+
+3. **DataReaderWriter**:
+   - Customize encryption/decryption settings if needed
+   - Add additional file formats or I/O methods as required
+
+4. **Tests**:
+   - Update the tests to reflect your data structures and functionality
+
+[Back to top](#table-of-contents)
 
 ## Dependencies
 
-- [nlohmann/json](https://github.com/nlohmann/json): JSON parsing and serialization
-- [logcoe](https://github.com/nircoe/logcoe): logging, only with logging on
-- [Monocypher](https://github.com/LoupVaillant/Monocypher): encryption, only with encryption on
+All dependencies are automatically handled:
 
-[Monocypher](https://github.com/LoupVaillant/Monocypher) is included in this repo.\
-The others are fetched with FetchContent at configure time, so configuring needs network access.
+- **[CryptoPP-CMake](https://github.com/abdes/cryptopp-cmake):** Added as a git submodule at external/cryptopp-cmake (Fetching and building CryptoPP) - currently on release CRYPTOPP_8_9_0
+- **[nlohmann/json](https://github.com/nlohmann/json):** Added as a git submodule at external/json - currently on release v3.11.3
+- **[Google Test](https://github.com/google/googletest):** Automatically fetched by CMake during configuration only if BUILD_TESTS is ON - currently on release v1.16.0
 
-## Quick Start
+### Updating Dependencies (optional)
 
-### 1. Add to your project (CMake)
+#### Updating the cryptopp-cmake or nlohmann/json submodules
+
+If you want to update either submodule to a different version:
+
+```bash
+# Navigate to the submodule directory
+cd external/cryptopp-cmake  # or external/json
+
+# Fetch all tags
+git fetch --tags
+
+# List available tags
+git tag -l
+
+# Checkout the specific tag you want
+git checkout <tag_name>  # e.g., CRYPTOPP_8_9_0 or v3.11.3
+
+# Return to the main project directory
+cd ../..
+
+# Now commit the submodule update
+git add external/cryptopp-cmake  # or external/json
+git commit -m "Update submodule to <tag_name>"
+```
+
+#### Updating Google Test
+
+To update Google Test to a newer version, modify the FetchContent_Declare section in your CMakeLists.txt:
 
 ```cmake
-include(FetchContent)
 FetchContent_Declare(
-    datacoe
-    GIT_REPOSITORY https://github.com/nircoe/datacoe.git
-    GIT_TAG main
+  googletest
+  URL https://github.com/google/googletest/archive/<commit_hash>.zip  # Update URL with desired version
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
-FetchContent_MakeAvailable(datacoe)
-
-target_link_libraries(your_target PRIVATE datacoe)
 ```
 
-Encryption and logging are off by default, see [Encryption and Logging](#encryption-and-logging).
+[Back to top](#table-of-contents)
 
-### 2. Define a saveable struct
+## Testing
 
-```cpp
-#include <datacoe/save_load.hpp>
-#include <string>
-#include <vector>
+The project includes a test suite built with Google Test. Tests cover:
 
-namespace game
-{
-    struct save_data
-    {
-        std::string nickname;
-        int highscore = 0;
-        std::vector<int> unlocked_levels;
-    };
-    DATACOE_SAVEABLE(save_data, nickname, highscore, unlocked_levels)
-}
+- Basic data operations
+- Error handling and recovery
+- Performance benchmarks
+- Memory usage
+
+### Running Tests
+
+To run all tests:
+
+```bash
+cd build
+./tests/all_tests
 ```
 
-The macro goes right after the struct, in the same namespace.\
-A key missing from the file keeps the field's default, so an old save still loads after you add a field.
+To build and run individual test executables, enable the `BUILD_INDIVIDUAL_TESTS` option:
 
-### 3. Save and load
-
-```cpp
-#include <iostream>
-
-int main()
-{
-    const std::filesystem::path path = "save.json";
-
-    game::save_data data{"nir", 1200, {1, 2, 3}};
-    if (auto saved = datacoe::save(path, data); !saved)
-    {
-        std::cerr << saved.error().message << '\n';
-        return 1;
-    }
-
-    auto loaded = datacoe::load<game::save_data>(path);
-    if (!loaded)
-    {
-        // No save file yet means a new game
-        if (loaded.error().code == datacoe::error_code::file_not_found)
-            loaded = game::save_data{};
-        else
-        {
-            std::cerr << loaded.error().message << '\n';
-            return 1;
-        }
-    }
-
-    std::cout << loaded->nickname << ' ' << loaded->highscore << '\n';
-    return 0;
-}
+```bash
+cmake -DBUILD_INDIVIDUAL_TESTS=ON ..
+cmake --build .
+./tests/error_handling_tests  # Run a specific test
 ```
 
-## Encryption and Logging
+### Customizing Tests
 
-Both are CMake options, set before `FetchContent_MakeAvailable`:
+You'll need to modify the test files to match your game's data structures. The test files are located in the `tests/` directory:
 
-```cmake
-set(DATACOE_ENCRYPTION ON)
-set(DATACOE_LOGGING ON)
+1. Update the test fixture classes to match your game data structure
+2. Modify the test cases to use your specific data types and expected values
+3. Add or remove tests as needed for your specific requirements
+
+### Disabling Tests
+
+If you don't need the tests in your project, you can disable them by using the `BUILD_TESTS` option when configuring CMake:
+
+```bash
+cmake -DBUILD_TESTS=OFF ..
 ```
 
-- `DATACOE_ENCRYPTION` (default `OFF`): lets you pass a key to `save` and `load`, see
-  [Encrypted saves](#encrypted-saves).\
-  It also needs a C compiler.\
-  With it OFF, `save` with a key returns `encryption_failure`.
-- `DATACOE_LOGGING` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
-  With it OFF, nothing is logged.\
-  Your game calls `logcoe::initialize()`, datacoe never does.\
-  If your game uses [logcoe](https://github.com/nircoe/logcoe) itself, turn it ON, see
-  [Architecture](docs/ARCHITECTURE.md).
+This will prevent Google Test from being fetched and the test suite from being built, which can speed up the build process and reduce dependencies.
 
-### Encrypted saves
+[Back to top](#table-of-contents)
 
-With Python 3, run `python3 tools/keygen.py` from this repo once, and paste the key it prints into your game:
+## Continuous Integration
 
-```cpp
-constexpr datacoe::encryption_key SAVE_KEY = { /* the bytes from keygen.py */ };
+This project uses GitHub Actions for continuous integration to ensure code quality and compatibility across different platforms and compilers.
 
-auto saved = datacoe::save(path, data, SAVE_KEY);
-auto loaded = datacoe::load<game::save_data>(path, SAVE_KEY);
+### CI Pipeline Status
+
+[![Windows](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml/badge.svg?branch=main&event=push)](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml)
+[![Linux](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml/badge.svg?branch=main&event=push)](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml)
+[![macOS](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml/badge.svg?branch=main&event=push)](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml)
+
+### Supported Platforms and Compilers
+
+Our CI pipeline automatically builds and tests the project with the following configurations:
+
+- **Windows**:
+  - Visual Studio (MSVC)
+  - GCC (MinGW)
+  
+- **Linux**:
+  - GCC
+  - Clang
+  
+- **macOS**:
+  - Apple Clang
+
+Each configuration compiles the project and runs the full test suite to verify compatibility and functionality. All supported platforms use C++17 features for maximum portability.
+
+Platform-specific code (such as file permissions handling) is wrapped in conditional compilation blocks to ensure proper behavior across different operating systems.
+
+### For [Contributors](#contributing)
+
+Pull requests will automatically trigger the CI pipeline. All checks must pass before a PR can be merged to ensure the codebase remains stable. If you encounter CI failures in your PR, please check the build logs for details on what went wrong.
+
+[Back to top](#table-of-contents)
+
+## Repository Organization
+
+### Game-Specific Branches
+
+The main repository contains several game-specific branches that demonstrate how this library has been customized for different games:
+
+- `game/worm`: Contains the data management implementation for my game "Worm"
+- `game/future-game`: Example of another game-specific branch
+
+Note: While I use this branching strategy for my own projects, if you fork the repository, you may simply customize the main branch for your specific game.
+
+### Tag Releases
+
+The main repository uses tags to mark stable releases of the template library:
+
+- `v0.1.0`: Initial release with basic functionality
+
+Users should select their desired version of the template by checking out the appropriate tag before making modifications:
+
+```bash
+# Clone the repository
+git clone https://github.com/yourusername/datacoe.git
+
+# List available tags
+git tag -l
+
+# Checkout specific version
+git checkout v0.1.0
 ```
 
-- Without the key, the content of a save can't be read, and `load` rejects a file that was changed.
-- The key is inside your game, so a player who looks for it can find it.
-- Keep the key, saves made with it can't be loaded with another one.
-- Don't commit the key to a public repo.
+Game-specific implementations will have their own tags (e.g., `worm-v1.0.0`) to track which version of the template they were built from.
 
-The other limits are in [Architecture](docs/ARCHITECTURE.md#encryption-includedatacoeutilscryptohpp).
+[Back to top](#table-of-contents)
 
-## Save location
+## Version History
 
-`datacoe/utils/paths.hpp` has helpers that find the save folder on each platform.
+### [v0.1.0](https://github.com/nircoe/datacoe/releases/tag/v0.1.0) (Initial Release)
+- Basic data management functionality
+- JSON serialization using nlohmann/json
+- AES encryption/decryption using CryptoPP
+- Optional encryption with automatic format detection
+- Test suite with Google Test
+- Proper installation targets and CMake configuration
+- Cross-platform support (Windows, macOS, Linux)
 
-```cpp
-#include <datacoe/utils/paths.hpp>
+[Back to top](#table-of-contents)
 
-auto dir = datacoe::user_data_directory("My Game");
-if (!dir)
-    return 1;
+## Contributing
 
-auto saved = datacoe::save(*dir / "save.json", data);
-```
+Contributions to this library are welcome! Here are some ways you can contribute:
 
-## Documentation
+- Implementing features from the roadmap
+- Fixing bugs
+- Improving documentation
+- Adding new features not listed in the roadmap
+- Enhancing test coverage
 
-- [Architecture](docs/ARCHITECTURE.md): how it works, rules for your own data, dependencies
-- [Contributing](docs/CONTRIBUTING.md): build, test and PR rules
-- [Roadmap](docs/ROADMAP.md): version history and planned work
+If you'd like to contribute, please:
+
+1. Fork the repository
+2. Create a new branch for your feature (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add some amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+[Back to top](#table-of-contents)
+
+## Roadmap
+
+### Implemented Features
+- Basic file input/output operations
+- JSON serialization using nlohmann/json
+- AES encryption/decryption using CryptoPP
+- Test suite with Google Test
+- Automated dependency management
+- Optional encryption (ability to disable encryption if not needed)
+
+### Planned Improvements
+- Secure encryption key management (replacing fixed keys with secure storage and derivation)
+- Graceful recovery from corrupted files with backup system
+- Thread-safe operations for concurrent data access
+- Asynchronous save/load operations
+- Performance optimizations for large data sets
+- Auto-save functionality with configurable intervals
+- Save data compression
+- Save data versioning and migration
+- Multiple save slot system with profile management
+- Support for additional build systems (Make, Visual Studio, Meson, etc.)
+- Cloud save integration capabilities
+- Save data analytics and statistics
+
+[Back to top](#table-of-contents)
 
 ## License
 
-MIT License, see [LICENSE](LICENSE).\
-[Monocypher](https://github.com/LoupVaillant/Monocypher) has its own license, see
-[LICENCE.md](external/monocypher/LICENCE.md).
+This library is licensed under the [MIT License](LICENSE).
+
+[Back to top](#table-of-contents)

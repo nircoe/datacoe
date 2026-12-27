@@ -52,8 +52,8 @@ datacoe/
 ├── docs/                 # Architecture, contributing and roadmap
 ├── external/             # Vendored Monocypher, don't edit its sources
 ├── include/datacoe/      # Headers (save_load.hpp, saveable.hpp, encryption_key.hpp, utils/)
-├── src/datacoe/utils/    # crypto.cpp, error.cpp, io.cpp, paths.cpp, random.cpp
-├── tests/                # Test files, shared helpers in tests/support/
+├── src/datacoe/utils/    # crypto, error, io, paths, random, task_thread and work_queue .cpp files
+├── tests/                # Test files, helpers in tests/support/, the exit test program in tests/exit/
 ├── tools/                # keygen.py, prints a random save key
 └── .github/workflows/    # CI configuration
 ```
@@ -87,7 +87,8 @@ The `Code Coverage` job in `ci-linux.yml` runs on pushes to `main` and on PRs th
 - Keep lines under 120 characters
 - Run `clang-format -i` on the C++ files you changed before pushing
 - Build every error through `internal::make_error` so it is logged once
-- Error messages start with the public function name (`datacoe::save()` or `datacoe::load()`)
+- Error messages start with the public function name (`datacoe::save()`, `datacoe::load()`, `datacoe::save_async()`
+  or `datacoe::load_async()`)
 
 ### Testing
 - Shared helpers and test-local `saveable` structs live in `tests/support/test_support.hpp`

@@ -1,0 +1,200 @@
+> [!IMPORTANT]
+> **This is the README of the next version, which is not released yet.**\
+> For the latest release, read [README.md](README.md).
+
+# datacoe
+
+C++ library that saves and loads one struct of your own to a JSON file, with optional encryption and crash-safe writes.
+
+[![Windows](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml)
+[![Linux](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml)
+[![macOS](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml)
+
+## What is datacoe?
+
+datacoe is a small save-game library for C++ games.\
+You define a struct, add one macro, and call `save` and `load`, or their async versions:
+
+- The struct is written as JSON with [nlohmann/json](https://github.com/nlohmann/json)
+- A save writes a temp file and renames it over the old one, so a crash or a power cut never destroys the last save
+- `save` and `load` wait for the disk and can take several ms, use `save_async` and `load_async` during gameplay
+- Save and load are thread-safe, the last save wins
+- A missing file on load is a normal result, so a first launch is easy to detect
+- Helpers find the right save folder on each platform
+
+## Requirements
+
+- Compiler: C++23 with `<expected>` and `<format>`
+- Build system: CMake 3.22+
+- Platforms: Windows, Linux, macOS
+
+## Dependencies
+
+- [nlohmann/json](https://github.com/nlohmann/json): JSON parsing and serialization
+- [logcoe](https://github.com/nircoe/logcoe): logging, only with logging on
+- [Monocypher](https://github.com/LoupVaillant/Monocypher): encryption, only with encryption on
+
+[Monocypher](https://github.com/LoupVaillant/Monocypher) is included in this repo.\
+The others are fetched with FetchContent at configure time, so configuring needs network access.
+
+## Quick Start
+
+### 1. Add to your project (CMake)
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+    datacoe
+    GIT_REPOSITORY https://github.com/nircoe/datacoe.git
+    GIT_TAG main
+)
+FetchContent_MakeAvailable(datacoe)
+
+target_link_libraries(your_target PRIVATE datacoe)
+```
+
+Encryption and logging are off by default, see [Encryption and Logging](#encryption-and-logging).
+
+### 2. Define a saveable struct
+
+```cpp
+#include <datacoe/save_load.hpp>
+#include <string>
+#include <vector>
+
+namespace game
+{
+    struct save_data
+    {
+        std::string nickname;
+        int highscore = 0;
+        std::vector<int> unlocked_levels;
+    };
+    DATACOE_SAVEABLE(save_data, nickname, highscore, unlocked_levels)
+}
+```
+
+The macro goes right after the struct, in the same namespace.\
+A key missing from the file keeps the field's default, so an old save still loads after you add a field.
+
+### 3. Save and load
+
+```cpp
+#include <iostream>
+
+int main()
+{
+    const std::filesystem::path path = "save.json";
+
+    game::save_data data{"nir", 1200, {1, 2, 3}};
+    if (auto saved = datacoe::save(path, data); !saved)
+    {
+        std::cerr << saved.error().message << '\n';
+        return 1;
+    }
+
+    auto loaded = datacoe::load<game::save_data>(path);
+    if (!loaded)
+    {
+        // No save file yet means a new game
+        if (loaded.error().code == datacoe::error_code::file_not_found)
+            loaded = game::save_data{};
+        else
+        {
+            std::cerr << loaded.error().message << '\n';
+            return 1;
+        }
+    }
+
+    std::cout << loaded->nickname << ' ' << loaded->highscore << '\n';
+    return 0;
+}
+```
+
+### 4. Save and load without blocking
+
+`save_async` and `load_async` return a `std::future` and do the work on another thread:
+
+```cpp
+// data is copied at the call, so the game can keep changing it
+auto saving = datacoe::save_async(path, data);
+
+auto loading = datacoe::load_async<game::save_data>(path);
+while (loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    draw_loading_screen(); // your own code
+auto loaded = loading.get();
+
+if (auto saved = saving.get(); !saved)
+    std::cerr << saved.error().message << '\n';
+
+datacoe::wait_for_pending(); // before main returns
+```
+
+- Calls run in the order you make them, and `save` and `load` first wait for all of them.
+- Call `wait_for_pending()` before `main` returns.
+- Don't save every frame, the queue has no limit.
+
+The rules for your own data and the limits at exit are in [Architecture](docs/ARCHITECTURE.md#thread-safety).
+
+## Encryption and Logging
+
+Both are CMake options, set before `FetchContent_MakeAvailable`:
+
+```cmake
+set(DATACOE_ENCRYPTION ON)
+set(DATACOE_LOGGING ON)
+```
+
+- `DATACOE_ENCRYPTION` (default `OFF`): lets you pass a key to `save`, `load` and the async calls, see
+  [Encrypted saves](#encrypted-saves).\
+  It also needs a C compiler.\
+  With it OFF, `save` with a key returns `encryption_failure`.
+- `DATACOE_LOGGING` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
+  With it OFF, nothing is logged.\
+  Your game calls `logcoe::initialize()`, datacoe never does.\
+  If your game uses [logcoe](https://github.com/nircoe/logcoe) itself, turn it ON, see
+  [Architecture](docs/ARCHITECTURE.md).
+
+### Encrypted saves
+
+With Python 3, run `python3 tools/keygen.py` from this repo once, and paste the key it prints into your game:
+
+```cpp
+constexpr datacoe::encryption_key SAVE_KEY = { /* the bytes from keygen.py */ };
+
+auto saved = datacoe::save(path, data, SAVE_KEY);
+auto loaded = datacoe::load<game::save_data>(path, SAVE_KEY);
+```
+
+- Without the key, the content of a save can't be read, and `load` rejects a file that was changed.
+- The key is inside your game, so a player who looks for it can find it.
+- Keep the key, saves made with it can't be loaded with another one.
+- Don't commit the key to a public repo.
+
+The other limits are in [Architecture](docs/ARCHITECTURE.md#encryption-includedatacoeutilscryptohpp).
+
+## Save location
+
+`datacoe/utils/paths.hpp` has helpers that find the save folder on each platform.
+
+```cpp
+#include <datacoe/utils/paths.hpp>
+
+auto dir = datacoe::user_data_directory("My Game");
+if (!dir)
+    return 1;
+
+auto saved = datacoe::save(*dir / "save.json", data);
+```
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): how it works, rules for your own data, dependencies
+- [Contributing](docs/CONTRIBUTING.md): build, test and PR rules
+- [Roadmap](docs/ROADMAP.md): version history and planned work
+
+## License
+
+MIT License, see [LICENSE](LICENSE).\
+[Monocypher](https://github.com/LoupVaillant/Monocypher) has its own license, see
+[LICENCE.md](external/monocypher/LICENCE.md).
