@@ -973,6 +973,26 @@ TEST_F(SaveLoadTests, AsyncLoadRoundTrip)
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, data);
     }
+
+    // Test 3: changing the key after the call doesn't change the load
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto path = m_dir / "changed_key.sav";
+        const player_save data{"nir", 42, {1, 2}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data, true));
+
+        auto key = TEST_KEY;
+        std::promise<void> release;
+        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+
+        auto loading = load_async<player_save>(path, key);
+        key = OTHER_KEY;
+        release.set_value();
+
+        const auto loaded = loading.get();
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
 }
 
 TEST_F(SaveLoadTests, AsyncLoadOrder)
