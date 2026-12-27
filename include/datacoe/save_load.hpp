@@ -158,6 +158,16 @@ namespace datacoe
             return ec ? path : absolute;
         }
 
+        template <typename Result, typename Work>
+        [[nodiscard]] std::future<Result> queue_task(Work work)
+        {
+            // Shared, because std::function needs a lambda that can be copied.
+            auto task = std::make_shared<std::packaged_task<Result()>>(std::move(work));
+            auto result = task->get_future();
+            queue_work([task]() { (*task)(); });
+            return result;
+        }
+
         template <typename T>
         [[nodiscard]] std::future<std::expected<void, error>> queue_save(std::filesystem::path path,
                                                                          T &&data,
@@ -167,22 +177,38 @@ namespace datacoe
 
             if constexpr (saveable<T>)
             {
-                // Shared, because std::function needs a lambda that can be copied.
-                auto task = std::make_shared<std::packaged_task<std::expected<void, error>()>>(
+                return queue_task<std::expected<void, error>>(
                     [path = absolute_path(std::move(path)), data = std::move(data), key]() mutable
                     {
                         // The future keeps this lambda alive, the local frees the data when the save ends.
                         const T local = std::move(data);
                         return save_file(path, local, key ? &*key : nullptr, METHOD);
                     });
-                auto result = task->get_future();
-                queue_work([task]() { (*task)(); });
-                return result;
             }
             else
             {
                 // Never runs, it only shows the static_assert message of save_file.
                 [[maybe_unused]] const auto failed = save_file(path, data, nullptr, METHOD);
+                return {};
+            }
+        }
+
+        template <typename T>
+        [[nodiscard]] std::future<std::expected<T, error>> queue_load(std::filesystem::path path,
+                                                                      std::optional<encryption_key> key)
+        {
+            constexpr std::string_view METHOD = "datacoe::load_async()";
+
+            if constexpr (saveable<T>)
+            {
+                return queue_task<std::expected<T, error>>(
+                    [path = absolute_path(std::move(path)), key]()
+                    { return load_file<T>(path, key ? &*key : nullptr, METHOD); });
+            }
+            else
+            {
+                // Never runs, it only shows the static_assert message of load_file.
+                [[maybe_unused]] const auto failed = load_file<T>(path, nullptr, METHOD);
                 return {};
             }
         }
@@ -230,5 +256,17 @@ namespace datacoe
     {
         wait_for_pending();
         return internal::load_file<T>(path, &key, "datacoe::load()");
+    }
+
+    template <typename T>
+    [[nodiscard]] std::future<std::expected<T, error>> load_async(std::filesystem::path path)
+    {
+        return internal::queue_load<T>(std::move(path), std::nullopt);
+    }
+
+    template <typename T>
+    [[nodiscard]] std::future<std::expected<T, error>> load_async(std::filesystem::path path, const encryption_key &key)
+    {
+        return internal::queue_load<T>(std::move(path), key);
     }
 } // namespace datacoe

@@ -859,6 +859,25 @@ TEST_F(SaveLoadTests, AsyncRelativePath)
         EXPECT_TRUE(std::filesystem::exists(m_dir / "relative.json"));
         EXPECT_FALSE(std::filesystem::exists(other / "relative.json"));
     }
+
+    // Test 2: the load reads from the working folder of the call, not the one at the time of the read
+    {
+        const player_save here{"here", 1, {}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(m_dir / "relative_load.json", here));
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(other / "relative_load.json", player_save{"there", 2, {}}));
+        std::filesystem::current_path(m_dir.path());
+
+        std::promise<void> release;
+        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+
+        auto loading = load_async<player_save>("relative_load.json");
+        std::filesystem::current_path(other);
+        release.set_value();
+
+        const auto loaded = loading.get();
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, here);
+    }
 }
 
 TEST_F(SaveLoadTests, AsyncWithoutThread)
@@ -878,7 +897,18 @@ TEST_F(SaveLoadTests, AsyncWithoutThread)
         expect_loads(path, data);
     }
 
-    // Test 2: the next call starts the thread again
+    // Test 2: the load is done when the call returns
+    {
+        const fail_point_guard guard(internal::fail_point::thread_start);
+        auto loading = load_async<player_save>(path);
+
+        ASSERT_TRUE(is_ready(loading));
+        const auto loaded = loading.get();
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+
+    // Test 3: the next call starts the thread again
     {
         std::thread::id work_id;
         internal::queue_work([&work_id]() { work_id = std::this_thread::get_id(); });
@@ -912,3 +942,192 @@ TEST_F(SaveLoadTests, FailedThreadStartLogsWarning)
     EXPECT_NE(text.find(warning, first + 1), std::string::npos);
 }
 #endif
+
+//==============================================================================
+//                                 Async Load
+//==============================================================================
+
+TEST_F(SaveLoadTests, AsyncLoadRoundTrip)
+{
+    // Test 1: plain
+    {
+        const auto path = m_dir / "plain.json";
+        const player_save data{"nir", 42, {1, 2}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data));
+
+        const auto loaded = load_async<player_save>(path).get();
+
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+
+    // Test 2: encrypted
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto path = m_dir / "encrypted.sav";
+        const player_save data{"nir", 42, {1, 2}};
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data, true));
+
+        const auto loaded = load_async<player_save>(path, TEST_KEY).get();
+
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(*loaded, data);
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncLoadOrder)
+{
+    const auto path = m_dir / "save.json";
+    const player_save old_data{"old", 1, {}};
+    const player_save new_data{"new", 2, {}};
+    ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, old_data));
+
+    // Test 1: a load queued before a save sees the old data, one queued after it sees the new data
+    {
+        std::promise<void> release;
+        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+
+        auto loading_before = load_async<player_save>(path);
+        auto saving = save_async(path, new_data);
+        auto loading_after = load_async<player_save>(path);
+        release.set_value();
+
+        const auto before = loading_before.get();
+        ASSERT_TRUE(before.has_value()) << before.error().message;
+        EXPECT_EQ(*before, old_data);
+
+        const auto after = loading_after.get();
+        ASSERT_TRUE(after.has_value()) << after.error().message;
+        EXPECT_EQ(*after, new_data);
+        EXPECT_TRUE(saving.get().has_value());
+    }
+
+    // Test 2: load waits for a queued load
+    {
+        std::promise<void> release;
+        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto loading = load_async<player_save>(path);
+
+        const std::jthread releaser(
+            [&release]
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                release.set_value();
+            });
+        const auto loaded = load<player_save>(path);
+
+        EXPECT_TRUE(is_ready(loading));
+        EXPECT_TRUE(loaded.has_value()) << loaded.error().message;
+    }
+
+    // Test 3: wait_for_pending waits for all the loads
+    {
+        constexpr int LOADS = 50;
+        std::vector<std::future<std::expected<player_save, error>>> loading;
+
+        for (int i = 0; i < LOADS; ++i)
+            loading.push_back(load_async<player_save>(path));
+        wait_for_pending();
+
+        for (auto &future : loading)
+        {
+            ASSERT_TRUE(is_ready(future));
+            const auto loaded = future.get();
+            ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+            EXPECT_EQ(*loaded, new_data);
+        }
+    }
+}
+
+TEST_F(SaveLoadTests, AsyncLoadErrors)
+{
+    const auto expect_async_error = [](const std::filesystem::path &path, error_code code)
+    {
+        SCOPED_TRACE(path.string());
+        const auto result = load_async<player_save>(path).get();
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, code));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::load_async()")) << result.error().message;
+    };
+
+    // Test 1: nonexistent file
+    expect_async_error(m_dir / "missing.json", error_code::file_not_found);
+
+    // Test 2: not JSON
+    {
+        const auto path = m_dir / "not_json.json";
+        write_text(path, "not json");
+
+        expect_async_error(path, error_code::parse_failure);
+    }
+
+    // Test 3: an encrypted file without a key
+    {
+        const auto path = m_dir / "encrypted.sav";
+        write_text(path, ENCRYPTED_PREFIX + "anything");
+
+        expect_async_error(path, error_code::encryption_mismatch);
+    }
+
+    // Test 4: a path without a file name gives the same error code as load
+    for (const auto &path : {std::filesystem::path(), m_dir / "dir" / ".."})
+    {
+        const auto blocking = load<player_save>(path);
+        ASSERT_FALSE(blocking.has_value());
+
+        expect_async_error(path, blocking.error().code);
+    }
+}
+
+TEST_F(SaveLoadTests, ConcurrentAsyncSaveAndLoad)
+{
+    constexpr int THREAD_COUNT = 4;
+    constexpr int ITERATIONS = 25;
+
+    const auto shared_path = m_dir / "shared.json";
+    ASSERT_NO_FATAL_FAILURE(expect_round_trip(shared_path, make_payload(0, 0)));
+
+    std::atomic<bool> go = false;
+    std::vector<thread_result> results(THREAD_COUNT);
+    std::vector<std::jthread> threads;
+
+    for (int t = 0; t < THREAD_COUNT; ++t)
+    {
+        threads.emplace_back(
+            [&, t]
+            {
+                while (!go)
+                    std::this_thread::yield();
+                auto &result = results[static_cast<std::size_t>(t)];
+                const auto own_path = m_dir / std::format("own_{}.json", t);
+
+                for (int i = 0; i < ITERATIONS; ++i)
+                {
+                    const auto data = make_payload(t, i);
+                    auto saving_own = save_async(own_path, data);
+                    auto loading_own = load_async<player_save>(own_path);
+                    auto saving_shared = save_async(shared_path, data);
+                    auto loading_shared = load_async<player_save>(shared_path);
+                    const auto saved = save(shared_path, data);
+                    const auto loaded = load<player_save>(shared_path);
+                    wait_for_pending();
+
+                    const auto own = loading_own.get();
+                    const auto shared = loading_shared.get();
+                    if (saving_own.get() && saving_shared.get() && saved && own && *own == data && shared &&
+                        is_consistent(*shared) && loaded && is_consistent(*loaded))
+                        ++result.ok_count;
+                    else if (result.first_problem.empty())
+                        result.first_problem =
+                            std::format("iteration {}: {}", i, own ? "wrong result" : own.error().message);
+                }
+            });
+    }
+
+    go = true;
+    for (auto &thread : threads)
+        thread.join();
+
+    for (const auto &result : results)
+        EXPECT_EQ(result.ok_count, ITERATIONS) << result.first_problem;
+}
