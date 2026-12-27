@@ -173,7 +173,7 @@ namespace datacoe
                                                                          T &&data,
                                                                          std::optional<encryption_key> key)
         {
-            constexpr std::string_view METHOD = "datacoe::save_async()";
+            static constexpr std::string_view METHOD = "datacoe::save_async()";
 
             if constexpr (saveable<T>)
             {
@@ -197,7 +197,7 @@ namespace datacoe
         [[nodiscard]] std::future<std::expected<T, error>> queue_load(std::filesystem::path path,
                                                                       std::optional<encryption_key> key)
         {
-            constexpr std::string_view METHOD = "datacoe::load_async()";
+            static constexpr std::string_view METHOD = "datacoe::load_async()";
 
             if constexpr (saveable<T>)
             {
