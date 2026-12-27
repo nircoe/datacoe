@@ -111,9 +111,12 @@ namespace datacoe
                 m_running = false;
             }
 
-            // Also picks up a task posted between the thread's last look at the queue and the join.
-            while (has_tasks())
+            // Picks up a task posted between the thread's last look at the queue and the join. Runs at least once, to
+            // wait for a batch another caller has taken off the queue and is still running.
+            do
+            {
                 run_once(false);
+            } while (has_tasks());
         }
     } // namespace internal
 } // namespace datacoe

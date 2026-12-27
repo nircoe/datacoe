@@ -13,7 +13,9 @@
 #include <future>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -53,23 +55,13 @@ namespace
         EXPECT_EQ(*loaded, expected);
     }
 
-    // Puts the working folder back on scope exit, so temp_dir can remove the folder the test moved to
-    class working_folder_guard
+    // Blocks the work queue until the returned promise gets a value or is destroyed
+    [[nodiscard]] std::promise<void> hold_work_queue()
     {
-        std::filesystem::path m_old = std::filesystem::current_path();
-
-    public:
-        working_folder_guard() = default;
-
-        working_folder_guard(const working_folder_guard &) = delete;
-        working_folder_guard &operator=(const working_folder_guard &) = delete;
-
-        ~working_folder_guard()
-        {
-            std::error_code ec;
-            std::filesystem::current_path(m_old, ec);
-        }
-    };
+        std::promise<void> release;
+        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        return release;
+    }
 
     template <typename T>
     bool is_ready(const std::future<T> &future)
@@ -726,8 +718,7 @@ TEST_F(SaveLoadTests, AsyncRoundTrip)
         const player_save original{"original", 1, {1}};
         auto data = original;
         auto key = TEST_KEY;
-        std::promise<void> release;
-        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto release = hold_work_queue();
 
         auto saving = DATACOE_ENCRYPTION ? save_async(path, data, key) : save_async(path, data);
         data = player_save{"changed", 2, {2}};
@@ -842,13 +833,12 @@ TEST_F(SaveLoadTests, AsyncRelativePath)
 {
     const auto other = m_dir / "other";
     std::filesystem::create_directory(other);
-    const working_folder_guard guard;
-    std::filesystem::current_path(m_dir.path());
+    const current_path_guard guard(m_dir.path());
+    ASSERT_FALSE(guard.error()) << guard.error().message();
 
     // Test 1: the save goes to the working folder of the call, not the one at the time of the write
     {
-        std::promise<void> release;
-        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto release = hold_work_queue();
 
         auto saving = save_async("relative.json", player_save{"nir", 1, {}});
         std::filesystem::current_path(other);
@@ -867,8 +857,7 @@ TEST_F(SaveLoadTests, AsyncRelativePath)
         ASSERT_NO_FATAL_FAILURE(expect_round_trip(other / "relative_load.json", player_save{"there", 2, {}}));
         std::filesystem::current_path(m_dir.path());
 
-        std::promise<void> release;
-        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto release = hold_work_queue();
 
         auto loading = load_async<player_save>("relative_load.json");
         std::filesystem::current_path(other);
@@ -943,6 +932,26 @@ TEST_F(SaveLoadTests, FailedThreadStartLogsWarning)
 }
 #endif
 
+TEST_F(SaveLoadTests, AsyncQueuedTask)
+{
+    // Test 1: an exception from the work reaches the future
+    {
+        auto failing = internal::queue_task<int>([]() -> int { throw std::runtime_error("failing work"); });
+
+        EXPECT_THROW(static_cast<void>(failing.get()), std::runtime_error);
+    }
+
+    // Test 2: what the work holds is freed once it has run, while the future is still alive
+    {
+        const auto held = std::make_shared<int>(1);
+        auto running = internal::queue_task<int>([held]() { return *held; });
+        wait_for_pending();
+
+        EXPECT_EQ(held.use_count(), 1);
+        EXPECT_EQ(running.get(), 1);
+    }
+}
+
 //==============================================================================
 //                                 Async Load
 //==============================================================================
@@ -982,8 +991,7 @@ TEST_F(SaveLoadTests, AsyncLoadRoundTrip)
         ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, data, true));
 
         auto key = TEST_KEY;
-        std::promise<void> release;
-        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto release = hold_work_queue();
 
         auto loading = load_async<player_save>(path, key);
         key = OTHER_KEY;
@@ -1004,8 +1012,7 @@ TEST_F(SaveLoadTests, AsyncLoadOrder)
 
     // Test 1: a load queued before a save sees the old data, one queued after it sees the new data
     {
-        std::promise<void> release;
-        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto release = hold_work_queue();
 
         auto loading_before = load_async<player_save>(path);
         auto saving = save_async(path, new_data);
@@ -1024,8 +1031,7 @@ TEST_F(SaveLoadTests, AsyncLoadOrder)
 
     // Test 2: load waits for a queued load
     {
-        std::promise<void> release;
-        internal::queue_work([released = release.get_future().share()]() { released.wait(); });
+        auto release = hold_work_queue();
         auto loading = load_async<player_save>(path);
 
         const std::jthread releaser(

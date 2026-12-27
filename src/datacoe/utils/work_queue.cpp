@@ -21,9 +21,8 @@ namespace datacoe
             struct work_state
             {
                 task_thread thread;
-                std::mutex start_mutex; // guards the flags, and keeps start() from running once the exit began
+                std::mutex start_mutex; // guards exiting, and keeps start() from running once the exit began
                 bool exiting = false;
-                bool exit_handler_set = false;
             };
 
             work_state &state()
@@ -61,11 +60,7 @@ namespace datacoe
                     return;
                 }
 
-                if (!state().exit_handler_set)
-                {
-                    std::atexit(finish_at_exit);
-                    state().exit_handler_set = true;
-                }
+                [[maybe_unused]] static const int registered = std::atexit(finish_at_exit);
             }
 #endif
         } // namespace

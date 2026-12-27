@@ -28,6 +28,13 @@ namespace datacoe
 {
     namespace internal
     {
+        template <typename T>
+        void require_saveable()
+        {
+            static_assert(saveable<T>, "T is not saveable. It needs a default constructor, copy support and "
+                                       "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
+        }
+
         // A null key means a plain save.
         // The body sits in an if constexpr so a type that isn't saveable only shows the static_assert message,
         // without the template error wall from nlohmann. The else branch is never reached.
@@ -37,8 +44,7 @@ namespace datacoe
                                                            const encryption_key *key,
                                                            std::string_view method)
         {
-            static_assert(saveable<T>, "T is not saveable. It needs a default constructor, copy support and "
-                                       "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
+            require_saveable<T>();
 
             if constexpr (saveable<T>)
             {
@@ -87,8 +93,7 @@ namespace datacoe
                                                         const encryption_key *key,
                                                         std::string_view method)
         {
-            static_assert(saveable<T>, "T is not saveable. It needs a default constructor, copy support and "
-                                       "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
+            require_saveable<T>();
 
             if constexpr (saveable<T>)
             {
@@ -150,8 +155,7 @@ namespace datacoe
         // name stays as is, because absolute() can turn it into one that gives a different error.
         [[nodiscard]] inline std::filesystem::path absolute_path(std::filesystem::path path)
         {
-            const auto filename = path.filename();
-            if (filename.empty() || filename == "." || filename == "..") return path;
+            if (!has_file_name(path)) return path;
 
             std::error_code ec;
             auto absolute = std::filesystem::absolute(path, ec);
@@ -161,10 +165,23 @@ namespace datacoe
         template <typename Result, typename Work>
         [[nodiscard]] std::future<Result> queue_task(Work work)
         {
-            // Shared, because std::function needs a lambda that can be copied.
-            auto task = std::make_shared<std::packaged_task<Result()>>(std::move(work));
-            auto result = task->get_future();
-            queue_work([task]() { (*task)(); });
+            // Only the queued function owns the work and what it captured, so both are freed once it has run, even
+            // while the caller keeps the future. Shared, because std::function needs a lambda that can be copied.
+            auto queued =
+                std::make_shared<std::pair<Work, std::promise<Result>>>(std::move(work), std::promise<Result>{});
+            auto result = queued->second.get_future();
+            queue_work(
+                [queued]()
+                {
+                    try
+                    {
+                        queued->second.set_value(queued->first());
+                    }
+                    catch (...)
+                    {
+                        queued->second.set_exception(std::current_exception());
+                    }
+                });
             return result;
         }
 
@@ -178,17 +195,12 @@ namespace datacoe
             if constexpr (saveable<T>)
             {
                 return queue_task<std::expected<void, error>>(
-                    [path = absolute_path(std::move(path)), data = std::move(data), key]() mutable
-                    {
-                        // The future keeps this lambda alive, the local frees the data when the save ends.
-                        const T local = std::move(data);
-                        return save_file(path, local, key ? &*key : nullptr, METHOD);
-                    });
+                    [path = absolute_path(std::move(path)), data = std::move(data), key]()
+                    { return save_file(path, data, key ? &*key : nullptr, METHOD); });
             }
             else
             {
-                // Never runs, it only shows the static_assert message of save_file.
-                [[maybe_unused]] const auto failed = save_file(path, data, nullptr, METHOD);
+                require_saveable<T>();
                 return {};
             }
         }
@@ -207,8 +219,7 @@ namespace datacoe
             }
             else
             {
-                // Never runs, it only shows the static_assert message of load_file.
-                [[maybe_unused]] const auto failed = load_file<T>(path, nullptr, METHOD);
+                require_saveable<T>();
                 return {};
             }
         }

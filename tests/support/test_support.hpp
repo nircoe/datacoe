@@ -27,6 +27,27 @@
 
 namespace test_utils
 {
+    // Puts the current directory back on scope exit
+    class current_path_guard
+    {
+        std::filesystem::path m_old = std::filesystem::current_path();
+        std::error_code m_ec;
+
+    public:
+        explicit current_path_guard(const std::filesystem::path &path) { std::filesystem::current_path(path, m_ec); }
+
+        current_path_guard(const current_path_guard &) = delete;
+        current_path_guard &operator=(const current_path_guard &) = delete;
+
+        ~current_path_guard()
+        {
+            std::error_code ec;
+            std::filesystem::current_path(m_old, ec);
+        }
+
+        const std::error_code &error() const noexcept { return m_ec; }
+    };
+
     struct player_save
     {
         std::string nickname;

@@ -163,6 +163,42 @@ TEST_F(TaskThreadTests, Stop)
         }
         EXPECT_EQ(ran, 1);
     }
+
+    // Test 4: stop waits for a batch that another caller is still running
+    {
+        std::atomic<bool> started = false;
+        std::atomic<bool> release = false;
+        std::atomic<bool> finished = false;
+        task_thread tasks;
+
+        std::thread runner(
+            [&]()
+            {
+                tasks.post(
+                    [&]()
+                    {
+                        started = true;
+                        while (!release)
+                            std::this_thread::yield();
+                        finished = true;
+                    });
+                tasks.run_pending();
+            });
+        while (!started)
+            std::this_thread::yield();
+        std::thread releaser(
+            [&]()
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                release = true;
+            });
+
+        tasks.stop();
+        EXPECT_TRUE(finished);
+
+        releaser.join();
+        runner.join();
+    }
 }
 
 //==============================================================================

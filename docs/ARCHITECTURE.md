@@ -238,8 +238,10 @@ Every `load` returns one complete save, and the last save wins.
 
 ### The save thread
 
-- One thread for the program, started by the first async call.\
+- One thread, started by the first async call.\
   There is no setup or shutdown call.
+- The thread and queue belong to the module that links datacoe.\
+  An executable and a shared library that both link it have two queues, with no order between them.
 - One queue: async saves and loads run one at a time, in the order of the calls, for all files.
 - `save` and `load` first wait for the whole queue, queued loads included.\
   So a `load` after `save_async` sees the new data.
@@ -247,6 +249,11 @@ Every `load` returns one complete save, and the last save wins.
 - On the web, or if the thread can't start, the work runs on the caller and the future is ready when the call returns.
 - Don't call `save`, `load`, `save_async`, `load_async` or `wait_for_pending` from inside `to_json`, `from_json`,
   the default constructor or a [logcoe] sink during queued work, it can deadlock.
+- The save thread has the platform's default stack size, 512 KB on macOS.\
+  A struct with a large inline array can overflow it, keep large data in a `std::vector`.
+- Set the locale before any `load_async`.\
+  A `setlocale` to a comma decimal point during a load can change the loaded floats without an error.
+- After an async call, a child made by `fork` without `exec` can hang in `save`, `load` and `exit`.
 
 ### Program exit
 
@@ -256,8 +263,9 @@ Call `wait_for_pending()` before `main` returns if you used `save_async` or `loa
   This is a safety net for plain structs only.\
   With a static table in `to_json` or `from_json` (`NLOHMANN_JSON_SERIALIZE_ENUM` has one), skipping the wait can
   crash at exit.
+- Stop any thread that saves before the program exits, or it can keep the program open.
 - A crash or a kill loses the queued saves, the last finished save stays whole.
-- In a Windows DLL, call `wait_for_pending()` before the DLL is unloaded.
+- Unloading a Windows DLL that used `save_async` or `load_async` is not supported, the save thread stays alive.
 - With [logcoe] `v0.1.1`, saving from a global's destructor can fail after [logcoe]'s statics are gone.
 
 ### Files on disk

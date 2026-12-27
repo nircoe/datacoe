@@ -153,8 +153,9 @@ int main(int argc, char **argv)
     {
         const mode_save arcade{game_mode::arcade};
 
-        s_checker.add_save(datacoe::save_async(dir / "large.json", large_save()));
+        // The enum's static table is built by this first save, before main returns, so only the wait keeps it alive
         s_checker.add_save(datacoe::save_async(dir / "mode.json", arcade));
+        s_checker.add_save(datacoe::save_async(dir / "large.json", large_save()));
         s_checker.add_load(datacoe::load_async<mode_save>(dir / "mode.json"), arcade);
         datacoe::wait_for_pending();
         return 0;
