@@ -23,6 +23,7 @@ int print_help()
     std::cout << "  ErrorHandlingTests       - Error handling and recovery tests" << std::endl;
     std::cout << "  MemoryTests              - Memory usage tests" << std::endl;
     std::cout << "  PerformanceTests         - Performance benchmarks" << std::endl;
+    std::cout << "  ExitTests                - Queued work at program exit tests" << std::endl;
     std::cout << std::endl;
     std::cout << "Example usage:" << std::endl;
     std::cout << "  ./datacoe_tests --suite=SaveLoadTests" << std::endl;
@@ -38,7 +39,7 @@ int main(int argc, char **argv)
     std::cout << std::endl;
     std::cout << "Comprehensive testing for datacoe." << std::endl;
     std::cout << "Testing Core Module: saveable, crypto, io, paths, task_thread, save_load" << std::endl;
-    std::cout << "Testing Cross-Cutting: integration, error handling, memory, performance" << std::endl;
+    std::cout << "Testing Cross-Cutting: integration, error handling, memory, performance, exit" << std::endl;
     std::cout << std::endl;
 
     bool ask_for_all = false;

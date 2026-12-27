@@ -13,6 +13,7 @@ set(test_files
     error_handling_tests.cpp
     memory_tests.cpp
     performance_tests.cpp
+    exit_tests.cpp
 )
 
 add_executable(datacoe_tests
@@ -39,6 +40,19 @@ endif()
 
 add_test(NAME datacoe_tests COMMAND datacoe_tests)
 
+# Run by exit_tests from the folder of the test executable
+add_executable(datacoe_exit_helper exit/exit_helper.cpp)
+
+target_link_libraries(datacoe_exit_helper
+    PRIVATE
+        datacoe
+)
+
+datacoe_enable_strict_warnings(datacoe_exit_helper)
+datacoe_enable_static_mingw_runtime(datacoe_exit_helper)
+
+add_dependencies(datacoe_tests datacoe_exit_helper)
+
 option(DATACOE_BUILD_INDIVIDUAL_TESTS "Also build one testcoe executable per test file" OFF)
 if(DATACOE_BUILD_INDIVIDUAL_TESTS)
     foreach(test_file ${test_files})
@@ -64,4 +78,6 @@ if(DATACOE_BUILD_INDIVIDUAL_TESTS)
 
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach()
+
+    add_dependencies(exit_tests datacoe_exit_helper)
 endif()
