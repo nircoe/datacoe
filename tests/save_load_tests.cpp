@@ -1157,3 +1157,61 @@ TEST_F(SaveLoadTests, ConcurrentAsyncSaveAndLoad)
     for (const auto &result : results)
         EXPECT_EQ(result.ok_count, ITERATIONS) << result.first_problem;
 }
+
+//==============================================================================
+//                                 Delete Save
+//==============================================================================
+
+TEST_F(SaveLoadTests, DeleteSave)
+{
+    const player_save data{"nir", 1, {}};
+
+    // Test 1: a deleted save loads as file_not_found, and the path can be saved to again
+    {
+        const auto path = m_dir / "save.json";
+        expect_round_trip(path, data);
+
+        const auto result = delete_save(path);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        expect_error(load<player_save>(path), error_code::file_not_found);
+
+        expect_round_trip(path, data);
+    }
+
+    // Test 2: a missing save, the message carries the delete prefix
+    {
+        const auto result = delete_save(m_dir / "missing.json");
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::file_not_found));
+        EXPECT_TRUE(result.error().message.starts_with("datacoe::delete_save()"));
+    }
+
+    // Test 3: a queued save doesn't bring the file back
+    {
+        const auto path = m_dir / "queued.json";
+        auto release = hold_work_queue();
+        auto saved = save_async(path, data);
+        std::jthread releaser(
+            [&release]
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                release.set_value();
+            });
+
+        const auto result = delete_save(path);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_TRUE(saved.get().has_value());
+        EXPECT_FALSE(std::filesystem::exists(path));
+    }
+
+    // Test 4: an encrypted save is deleted without the key
+    if constexpr (DATACOE_ENCRYPTION)
+    {
+        const auto path = m_dir / "encrypted.sav";
+        expect_round_trip(path, data, true);
+
+        const auto result = delete_save(path);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_FALSE(std::filesystem::exists(path));
+    }
+}

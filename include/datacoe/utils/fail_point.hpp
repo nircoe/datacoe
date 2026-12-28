@@ -16,6 +16,7 @@ namespace datacoe
         {
             read_file,
             write_file,
+            delete_file,
             path_text,
             remove_temp,
             flush_file,

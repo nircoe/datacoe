@@ -245,12 +245,37 @@ namespace datacoe
                         logcoe::warning(
                             std::format("{}: could not flush folder {}: {}", method, path_text(folder), ec.message()));
                 }
-                // The new save is already in place, so a throw here must not report it as failed
+                // The change is already in place, so a throw here must not report it as failed
                 catch (...)
                 {
                 }
             }
 #endif
+
+            // Returns false with no error when there was nothing to delete
+            [[nodiscard]] bool remove_file(const std::filesystem::path &path, std::error_code &ec)
+            {
+#if defined(_WIN32)
+                // std::filesystem::remove can report errno values here (MinGW), which is_transient doesn't know
+                DWORD code = ERROR_SUCCESS;
+                for (int attempt = 0;; ++attempt)
+                {
+                    code = DeleteFileW(path.c_str()) ? ERROR_SUCCESS : GetLastError();
+                    if (!is_transient(code) || attempt >= MAX_TRIES) break;
+                    retry_pause(attempt);
+                }
+
+                if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND)
+                {
+                    ec.clear();
+                    return false;
+                }
+                ec.assign(static_cast<int>(code), std::system_category());
+                return !ec;
+#else
+                return std::filesystem::remove(path, ec);
+#endif
+            }
 
             void remove_temp(const std::filesystem::path &tmp, std::string_view method)
             {
@@ -422,6 +447,62 @@ namespace datacoe
                 guard.committed = true;
 #if !defined(_WIN32)
                 flush_folder(parent, method);
+#endif
+                return {};
+            }
+            catch (const std::exception &e)
+            {
+                return std::unexpected(
+                    make_error(error_code::file_write_failure, std::format("{}: {}", method, e.what())));
+            }
+        }
+
+        std::expected<void, error> delete_file(const std::filesystem::path &path, std::string_view method)
+        {
+            try
+            {
+                throw_if_failing(fail_point::delete_file);
+                if (!has_file_name(path))
+                    return std::unexpected(
+                        make_error(error_code::invalid_argument,
+                                   std::format("{}: path has no file name: {}", method, path_text(path))));
+
+                std::error_code ec;
+                auto status = std::filesystem::status(path, ec);
+#if defined(_WIN32)
+                // A save replacing the file can make it unreachable for a few ms
+                for (int attempt = 0; ec == std::errc::permission_denied && attempt < MAX_TRIES; ++attempt)
+                {
+                    retry_pause(attempt);
+                    status = std::filesystem::status(path, ec);
+                }
+#endif
+                const auto not_found = [&]
+                {
+                    return std::unexpected(make_error(error_code::file_not_found,
+                                                      std::format("{}: file not found: {}", method, path_text(path))));
+                };
+                if (status.type() == std::filesystem::file_type::not_found) return not_found();
+
+                if (ec)
+                    return std::unexpected(
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: could not stat {}: {}", method, path_text(path), ec.message())));
+
+                if (!std::filesystem::is_regular_file(status))
+                    return std::unexpected(
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: not a regular file: {}", method, path_text(path))));
+
+                const bool removed = remove_file(path, ec);
+                if (ec)
+                    return std::unexpected(
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: could not delete {}: {}", method, path_text(path), ec.message())));
+                if (!removed) return not_found();
+
+#if !defined(_WIN32)
+                flush_folder(path.parent_path(), method);
 #endif
                 return {};
             }

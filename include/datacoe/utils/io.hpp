@@ -17,5 +17,7 @@ namespace datacoe
         [[nodiscard]] std::expected<void, error> write_file(const std::filesystem::path &path,
                                                             const std::string &contents,
                                                             std::string_view method);
+        [[nodiscard]] std::expected<void, error> delete_file(const std::filesystem::path &path,
+                                                             std::string_view method);
     } // namespace internal
 } // namespace datacoe

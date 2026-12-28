@@ -7,8 +7,8 @@ namespace datacoe
     /**
      * Returns when every async call made before it is done.
      *
-     * save, load, save_async, load_async and wait_for_pending deadlock when called from inside to_json, from_json, the
-     * default constructor of a saved struct or a logcoe sink.
+     * save, load, save_async, load_async, delete_save and wait_for_pending deadlock when called from inside to_json,
+     * from_json, the default constructor of a saved struct or a logcoe sink.
      */
     void wait_for_pending();
 

@@ -17,9 +17,8 @@ function(datacoe_fetch_logcoe)
 
     FetchContent_Declare(
         logcoe
-        GIT_REPOSITORY https://github.com/nircoe/logcoe.git
-        GIT_TAG v0.1.1
-        GIT_SHALLOW TRUE
+        URL https://github.com/nircoe/logcoe/archive/refs/tags/v0.1.1.tar.gz
+        URL_HASH SHA256=03401971fa4f0dc23a2d4f780eaa89844da62206e5d0e27f6c89ceb31208e200
     )
     FetchContent_MakeAvailable(logcoe)
     datacoe_ignore_external_warnings(logcoe)
