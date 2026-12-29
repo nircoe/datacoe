@@ -12,10 +12,8 @@
 
 ## Future Plans
 
-- Asynchronous save and load
 - Backup of the previous save
 - Save data versioning and migration
-- Web support
 
 ## Feature Requests
 

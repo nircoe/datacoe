@@ -9,6 +9,7 @@ C++ library that saves and loads one struct of your own to a JSON file, with opt
 [![Windows](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-windows.yml)
 [![Linux](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-linux.yml)
 [![macOS](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-macos.yml)
+[![Web](https://github.com/nircoe/datacoe/actions/workflows/ci-web.yml/badge.svg)](https://github.com/nircoe/datacoe/actions/workflows/ci-web.yml)
 
 ## What is datacoe?
 
@@ -21,12 +22,13 @@ You define a struct, add one macro, and call `save` and `load`, or their async v
 - Save and load are thread-safe, the last save wins
 - A missing file on load is a normal result, so a first launch is easy to detect
 - Helpers find the right save folder on each platform
+- Web games keep their saves in the browser, see [Web games](#web-games)
 
 ## Requirements
 
 - Compiler: C++23 with `<expected>` and `<format>`
 - Build system: CMake 3.22+
-- Platforms: Windows, Linux, macOS
+- Platforms: Windows, Linux, macOS, web (tested with Emscripten 7.0.5)
 
 ## Dependencies
 
@@ -111,9 +113,12 @@ int main()
 }
 ```
 
+`datacoe::delete_save(path)` deletes a save, it returns `file_not_found` if there is none.\
+A web game needs a different path, see [Web games](#web-games).
+
 ### 4. Save and load without blocking
 
-`save_async` and `load_async` return a `std::future` and do the work on another thread:
+`save_async` and `load_async` return a `std::future` and do the work on another thread (on the web, on the caller):
 
 ```cpp
 // data is copied at the call, so the game can keep changing it
@@ -130,7 +135,7 @@ if (auto saved = saving.get(); !saved)
 datacoe::wait_for_pending(); // before main returns
 ```
 
-- Calls run in the order you make them, and `save` and `load` first wait for all of them.
+- Calls run in the order you make them, and `save`, `load` and `delete_save` first wait for all of them.
 - Call `wait_for_pending()` before `main` returns.
 - Don't save every frame, the queue has no limit.
 
@@ -186,6 +191,49 @@ if (!dir)
 
 auto saved = datacoe::save(*dir / "save.json", data);
 ```
+
+## Web games
+
+Set the C++ exceptions flag for your whole project, before fetching datacoe:
+
+```cmake
+if(EMSCRIPTEN)
+    add_compile_options(-fwasm-exceptions) # or -fexceptions, on both lines
+    add_link_options(-fwasm-exceptions)
+endif()
+```
+
+Save under `user_data_directory`, with a game name no other game uses:
+
+```cpp
+auto dir = datacoe::user_data_directory("My Unique Game");
+if (!dir)
+    return 1;
+
+auto saved = datacoe::save(*dir / "save.json", data);
+```
+
+Two games on the same site that use the same path overwrite each other's saves.
+
+- Saves are stored in the browser's IndexedDB and loaded before `main`.
+- A successful `save` means the data is in memory and the browser write has started.\
+  A later failure shows only in the browser console.
+- Delete saves only with `delete_save`, a file removed with `std::filesystem::remove` is back after a reload.
+- With two open tabs the last save wins, and the other tab sees it only after a reload.
+- `save_async` and `load_async` run on the caller.
+- `-sWASMFS` is not supported, the link fails.
+- Tested in Chrome and Firefox.\
+  Safari and pages embedded in another site (such as itch.io) are untested.
+
+When the browser blocks storage, or doesn't answer within 10 seconds, the game starts without its saves:
+
+| Call | Result |
+|---|---|
+| `save` | `file_write_failure`, the data is kept in memory until the page is closed |
+| `load` of a save that is not in memory | `file_read_failure`, not `file_not_found` |
+| `delete_save` | `file_write_failure` |
+
+Don't treat `file_read_failure` as a new game.
 
 ## Documentation
 
