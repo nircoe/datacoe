@@ -110,6 +110,27 @@ namespace datacoe
 #endif
             }
 
+            [[nodiscard]] std::expected<void, error> check_regular_file(const std::filesystem::path &path,
+                                                                        const std::filesystem::file_status &status,
+                                                                        const std::error_code &ec,
+                                                                        error_code failure,
+                                                                        std::string_view method)
+            {
+                if (status.type() == std::filesystem::file_type::not_found)
+                    return std::unexpected(make_error(error_code::file_not_found,
+                                                      std::format("{}: file not found: {}", method, path_text(path))));
+
+                if (ec)
+                    return std::unexpected(make_error(
+                        failure, std::format("{}: could not stat {}: {}", method, path_text(path), ec.message())));
+
+                if (!std::filesystem::is_regular_file(status))
+                    return std::unexpected(
+                        make_error(failure, std::format("{}: not a regular file: {}", method, path_text(path))));
+
+                return {};
+            }
+
             [[nodiscard]] std::expected<void, error> check_readable_file(const std::filesystem::path &path,
                                                                          std::string_view method)
             {
@@ -119,29 +140,13 @@ namespace datacoe
 
                 std::error_code ec;
                 const auto status = std::filesystem::status(path, ec);
-                if (status.type() == std::filesystem::file_type::not_found)
-                {
 #if defined(__EMSCRIPTEN__)
-                    if (!datacoe_web_available(path.c_str()))
-                        return std::unexpected(
-                            make_error(error_code::file_read_failure,
-                                       std::format("{}: browser storage is blocked for {}", method, path_text(path))));
+                if (status.type() == std::filesystem::file_type::not_found && !datacoe_web_available(path.c_str()))
+                    return std::unexpected(
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: browser storage is blocked for {}", method, path_text(path))));
 #endif
-                    return std::unexpected(make_error(error_code::file_not_found,
-                                                      std::format("{}: file not found: {}", method, path_text(path))));
-                }
-
-                if (ec)
-                    return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: could not stat {}: {}", method, path_text(path), ec.message())));
-
-                if (!std::filesystem::is_regular_file(status))
-                    return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: not a regular file: {}", method, path_text(path))));
-
-                return {};
+                return check_regular_file(path, status, ec, error_code::file_read_failure, method);
             }
 
 #if !defined(_WIN32)
@@ -509,29 +514,17 @@ namespace datacoe
                     status = std::filesystem::status(path, ec);
                 }
 #endif
-                const auto not_found = [&]
-                {
-                    return std::unexpected(make_error(error_code::file_not_found,
-                                                      std::format("{}: file not found: {}", method, path_text(path))));
-                };
-                if (status.type() == std::filesystem::file_type::not_found) return not_found();
-
-                if (ec)
-                    return std::unexpected(
-                        make_error(error_code::file_write_failure,
-                                   std::format("{}: could not stat {}: {}", method, path_text(path), ec.message())));
-
-                if (!std::filesystem::is_regular_file(status))
-                    return std::unexpected(
-                        make_error(error_code::file_write_failure,
-                                   std::format("{}: not a regular file: {}", method, path_text(path))));
+                const auto deletable = check_regular_file(path, status, ec, error_code::file_write_failure, method);
+                if (!deletable) return deletable;
 
                 const bool removed = remove_file(path, ec);
                 if (ec)
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not delete {}: {}", method, path_text(path), ec.message())));
-                if (!removed) return not_found();
+                if (!removed)
+                    return std::unexpected(make_error(error_code::file_not_found,
+                                                      std::format("{}: file not found: {}", method, path_text(path))));
 
 #if !defined(_WIN32)
                 flush_folder(path.parent_path(), method);
