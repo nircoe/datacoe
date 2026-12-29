@@ -29,10 +29,18 @@
         #define WIN32_LEAN_AND_MEAN
     #endif
     #include <windows.h>
-#else
+#elif !defined(__EMSCRIPTEN__)
     #include <fcntl.h>
     #include <unistd.h>
     #include <cerrno>
+#endif
+
+#if defined(__EMSCRIPTEN__)
+extern "C"
+{
+    int datacoe_web_available(const char *path);
+    int datacoe_web_sync(const char *path);
+}
 #endif
 
 namespace datacoe
@@ -57,7 +65,7 @@ namespace datacoe
             }
 #endif
 
-            [[nodiscard]] std::error_code flush_to_disk(const std::filesystem::path &path,
+            [[nodiscard]] std::error_code flush_to_disk([[maybe_unused]] const std::filesystem::path &path,
                                                         [[maybe_unused]] std::string_view method)
             {
 #if defined(_WIN32)
@@ -77,6 +85,9 @@ namespace datacoe
                 const DWORD code = FlushFileBuffers(file) ? ERROR_SUCCESS : GetLastError();
                 CloseHandle(file);
                 return {static_cast<int>(code), std::system_category()};
+#elif defined(__EMSCRIPTEN__)
+                // Files are only in memory here, and with -sASYNCIFY fsync can pause in the middle of a save
+                return {};
 #else
                 const int file = open(path.c_str(), O_RDONLY | O_CLOEXEC);
                 if (file == -1) return {errno, std::generic_category()};
@@ -109,8 +120,16 @@ namespace datacoe
                 std::error_code ec;
                 const auto status = std::filesystem::status(path, ec);
                 if (status.type() == std::filesystem::file_type::not_found)
+                {
+#if defined(__EMSCRIPTEN__)
+                    if (!datacoe_web_available(path.c_str()))
+                        return std::unexpected(
+                            make_error(error_code::file_read_failure,
+                                       std::format("{}: browser storage is blocked for {}", method, path_text(path))));
+#endif
                     return std::unexpected(make_error(error_code::file_not_found,
                                                       std::format("{}: file not found: {}", method, path_text(path))));
+                }
 
                 if (ec)
                     return std::unexpected(
@@ -448,6 +467,12 @@ namespace datacoe
 #if !defined(_WIN32)
                 flush_folder(parent, method);
 #endif
+#if defined(__EMSCRIPTEN__)
+                if (!datacoe_web_sync(path.c_str()))
+                    return std::unexpected(make_error(
+                        error_code::file_write_failure,
+                        std::format("{}: browser storage is blocked, {} is only in memory", method, path_text(path))));
+#endif
                 return {};
             }
             catch (const std::exception &e)
@@ -467,6 +492,13 @@ namespace datacoe
                         make_error(error_code::invalid_argument,
                                    std::format("{}: path has no file name: {}", method, path_text(path))));
 
+#if defined(__EMSCRIPTEN__)
+                if (!datacoe_web_available(path.c_str()))
+                    return std::unexpected(
+                        make_error(error_code::file_write_failure,
+                                   std::format("{}: browser storage is blocked for {}", method, path_text(path))));
+
+#endif
                 std::error_code ec;
                 auto status = std::filesystem::status(path, ec);
 #if defined(_WIN32)
@@ -503,6 +535,12 @@ namespace datacoe
 
 #if !defined(_WIN32)
                 flush_folder(path.parent_path(), method);
+#endif
+#if defined(__EMSCRIPTEN__)
+                if (!datacoe_web_sync(path.c_str()))
+                    return std::unexpected(make_error(
+                        error_code::file_write_failure,
+                        std::format("{}: browser storage is blocked, {} is still stored", method, path_text(path))));
 #endif
                 return {};
             }

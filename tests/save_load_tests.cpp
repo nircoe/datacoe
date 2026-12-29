@@ -55,6 +55,7 @@ namespace
         EXPECT_EQ(*loaded, expected);
     }
 
+#ifndef __EMSCRIPTEN__
     // Blocks the work queue until the returned promise gets a value or is destroyed
     [[nodiscard]] std::promise<void> hold_work_queue()
     {
@@ -62,6 +63,7 @@ namespace
         internal::queue_work([released = release.get_future().share()]() { released.wait(); });
         return release;
     }
+#endif
 
     template <typename T>
     bool is_ready(const std::future<T> &future)
@@ -69,9 +71,11 @@ namespace
         return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     }
 
+#ifndef __EMSCRIPTEN__
     constexpr int WRITER_COUNT = 4;
     constexpr int READER_COUNT = 4;
     constexpr int SAVES_PER_WRITER = 50;
+#endif
     constexpr int SEQUENCE_SPAN = 1000;
     constexpr std::size_t PAYLOAD_SIZE = 3000;
 
@@ -81,6 +85,7 @@ namespace
         return player_save{std::format("writer_{}_{}", writer, sequence), value, std::vector<int>(PAYLOAD_SIZE, value)};
     }
 
+#ifndef __EMSCRIPTEN__
     bool is_consistent(const player_save &data)
     {
         return data == make_payload(data.highscore / SEQUENCE_SPAN, data.highscore % SEQUENCE_SPAN);
@@ -174,6 +179,7 @@ namespace
         EXPECT_LT(final_load->highscore / SEQUENCE_SPAN, WRITER_COUNT);
         EXPECT_LT(final_load->highscore % SEQUENCE_SPAN, SAVES_PER_WRITER);
     }
+#endif
 } // namespace
 
 //==============================================================================
@@ -670,6 +676,7 @@ TEST_F(SaveLoadTests, SaveLogsNoWarnings)
 //                           Concurrent Save and Load
 //==============================================================================
 
+#ifndef __EMSCRIPTEN__
 TEST_F(SaveLoadTests, ConcurrentSaveAndLoad)
 {
     run_concurrent_save_and_load(m_dir, "concurrent.json", false);
@@ -681,6 +688,7 @@ TEST_F(SaveLoadTests, ConcurrentSaveAndLoadEncrypted)
 
     run_concurrent_save_and_load(m_dir, "concurrent.sav", true);
 }
+#endif
 
 //==============================================================================
 //                                 Async Save
@@ -712,6 +720,7 @@ TEST_F(SaveLoadTests, AsyncRoundTrip)
         expect_loads(path, data, true);
     }
 
+#ifndef __EMSCRIPTEN__
     // Test 3: changing the struct and the key after the call doesn't change the save
     {
         const auto path = m_dir / "changed.sav";
@@ -729,6 +738,7 @@ TEST_F(SaveLoadTests, AsyncRoundTrip)
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
         expect_loads(path, original, DATACOE_ENCRYPTION);
     }
+#endif
 }
 
 TEST_F(SaveLoadTests, AsyncOrder)
@@ -829,6 +839,7 @@ TEST_F(SaveLoadTests, AsyncErrors)
     }
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_F(SaveLoadTests, AsyncRelativePath)
 {
     const auto other = m_dir / "other";
@@ -868,6 +879,7 @@ TEST_F(SaveLoadTests, AsyncRelativePath)
         EXPECT_EQ(*loaded, here);
     }
 }
+#endif
 
 TEST_F(SaveLoadTests, AsyncWithoutThread)
 {
@@ -897,6 +909,7 @@ TEST_F(SaveLoadTests, AsyncWithoutThread)
         EXPECT_EQ(*loaded, data);
     }
 
+#ifndef __EMSCRIPTEN__
     // Test 3: the next call starts the thread again
     {
         std::thread::id work_id;
@@ -906,9 +919,10 @@ TEST_F(SaveLoadTests, AsyncWithoutThread)
         EXPECT_NE(work_id, std::thread::id());
         EXPECT_NE(work_id, std::this_thread::get_id());
     }
+#endif
 }
 
-#if DATACOE_LOGGING
+#if DATACOE_LOGGING && !defined(__EMSCRIPTEN__)
 TEST_F(SaveLoadTests, FailedThreadStartLogsWarning)
 {
     std::ostringstream output;
@@ -983,6 +997,7 @@ TEST_F(SaveLoadTests, AsyncLoadRoundTrip)
         EXPECT_EQ(*loaded, data);
     }
 
+#ifndef __EMSCRIPTEN__
     // Test 3: changing the key after the call doesn't change the load
     if constexpr (DATACOE_ENCRYPTION)
     {
@@ -1001,6 +1016,7 @@ TEST_F(SaveLoadTests, AsyncLoadRoundTrip)
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, data);
     }
+#endif
 }
 
 TEST_F(SaveLoadTests, AsyncLoadOrder)
@@ -1010,6 +1026,7 @@ TEST_F(SaveLoadTests, AsyncLoadOrder)
     const player_save new_data{"new", 2, {}};
     ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, old_data));
 
+#ifndef __EMSCRIPTEN__
     // Test 1: a load queued before a save sees the old data, one queued after it sees the new data
     {
         auto release = hold_work_queue();
@@ -1045,10 +1062,12 @@ TEST_F(SaveLoadTests, AsyncLoadOrder)
         EXPECT_TRUE(is_ready(loading));
         EXPECT_TRUE(loaded.has_value()) << loaded.error().message;
     }
+#endif
 
     // Test 3: wait_for_pending waits for all the loads
     {
         constexpr int LOADS = 50;
+        ASSERT_NO_FATAL_FAILURE(expect_round_trip(path, new_data));
         std::vector<std::future<std::expected<player_save, error>>> loading;
 
         for (int i = 0; i < LOADS; ++i)
@@ -1105,6 +1124,7 @@ TEST_F(SaveLoadTests, AsyncLoadErrors)
     }
 }
 
+#ifndef __EMSCRIPTEN__
 TEST_F(SaveLoadTests, ConcurrentAsyncSaveAndLoad)
 {
     constexpr int THREAD_COUNT = 4;
@@ -1157,6 +1177,7 @@ TEST_F(SaveLoadTests, ConcurrentAsyncSaveAndLoad)
     for (const auto &result : results)
         EXPECT_EQ(result.ok_count, ITERATIONS) << result.first_problem;
 }
+#endif
 
 //==============================================================================
 //                                 Delete Save
@@ -1186,6 +1207,7 @@ TEST_F(SaveLoadTests, DeleteSave)
         EXPECT_TRUE(result.error().message.starts_with("datacoe::delete_save()"));
     }
 
+#ifndef __EMSCRIPTEN__
     // Test 3: a queued save doesn't bring the file back
     {
         const auto path = m_dir / "queued.json";
@@ -1203,6 +1225,7 @@ TEST_F(SaveLoadTests, DeleteSave)
         EXPECT_TRUE(saved.get().has_value());
         EXPECT_FALSE(std::filesystem::exists(path));
     }
+#endif
 
     // Test 4: an encrypted save is deleted without the key
     if constexpr (DATACOE_ENCRYPTION)

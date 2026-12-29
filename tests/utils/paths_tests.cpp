@@ -36,6 +36,8 @@ namespace
 #elif defined(__APPLE__)
     constexpr const char *BASE_VARIABLE = "HOME";
     constexpr const char *BASE_SUFFIX = "Library/Application Support";
+#elif defined(__EMSCRIPTEN__)
+    constexpr const char *BASE_VARIABLE = "XDG_DATA_HOME";
 #else
     constexpr const char *BASE_VARIABLE = "XDG_DATA_HOME";
     constexpr const char *BASE_SUFFIX = "";
@@ -178,6 +180,7 @@ TEST_F(PathsTests, RejectedGameNames)
 //                            user_data_directory
 //==============================================================================
 
+#ifndef __EMSCRIPTEN__
 TEST_F(PathsTests, EnvironmentWins)
 {
     const env_guard base(BASE_VARIABLE, m_dir.path());
@@ -192,6 +195,24 @@ TEST_F(PathsTests, EnvironmentWins)
         EXPECT_TRUE(std::filesystem::is_empty(m_dir.path()));
     }
 }
+#else
+TEST_F(PathsTests, WebDataDirectory)
+{
+    // Test 1: the same folder whatever the environment says, and nothing is created
+    for (const auto &value :
+         {std::optional<std::filesystem::path>(), std::optional<std::filesystem::path>(""),
+          std::optional<std::filesystem::path>("relative/dir"), std::optional<std::filesystem::path>(m_dir.path())})
+    {
+        const env_guard data_home("XDG_DATA_HOME", value);
+        const env_guard home("HOME", value);
+
+        const auto result = user_data_directory("Snake");
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_EQ(*result, "/datacoe/Snake");
+        EXPECT_FALSE(std::filesystem::exists(*result));
+    }
+}
+#endif
 
 #ifdef __linux__
 TEST_F(PathsTests, XdgDataHomeAndHome)
@@ -260,7 +281,7 @@ TEST_F(PathsTests, OsLookup)
     expect_absolute("relative/dir");
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 TEST_F(PathsTests, HomeLookupFailure)
 {
     // Test 1: no HOME, no XDG_DATA_HOME and the passwd lookup fails
@@ -274,6 +295,7 @@ TEST_F(PathsTests, HomeLookupFailure)
 }
 #endif
 
+#ifndef __EMSCRIPTEN__
 //==============================================================================
 //                            executable_directory
 //==============================================================================
@@ -335,13 +357,13 @@ TEST_F(PathsTests, ResolvePath)
         expect_error(resolve_path(m_dir.path()), error_code::invalid_argument);
     }
 
-#ifdef _WIN32
+    #ifdef _WIN32
     // Test 5: a drive or a root alone is rejected too
     {
         for (const char *relative : {"C:save.json", "C:\\save.json", "\\save.json", "..\\save.json"})
             expect_error(resolve_path(relative), error_code::invalid_argument);
     }
-#endif
+    #endif
 
     // Test 6: the message names the function
     {
@@ -366,3 +388,19 @@ TEST_F(PathsTests, ExecutablePathFailure)
     expect_error(resolve_path("a/b"), error_code::path_resolution_failure);
     expect_error(resolve_path("."), error_code::path_resolution_failure);
 }
+#else
+//==============================================================================
+//                             executable helpers
+//==============================================================================
+
+TEST_F(PathsTests, WebExecutableHelpers)
+{
+    // Test 1: there is no executable folder on the web
+    expect_error(executable_directory(), error_code::unsupported_platform);
+    expect_error(resolve_path("a/b"), error_code::unsupported_platform);
+    expect_error(resolve_path("."), error_code::unsupported_platform);
+
+    // Test 2: a bad path is still reported as one
+    expect_error(resolve_path("../save.json"), error_code::invalid_argument);
+}
+#endif
