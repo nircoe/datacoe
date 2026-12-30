@@ -6,6 +6,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +39,8 @@ namespace
 //==============================================================================
 //               CryptoTests - encryption with a key, random bytes
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(CryptoTests, "Encryption with a key and OS random bytes tests");
 
 class CryptoTests : public ::testing::Test
 {

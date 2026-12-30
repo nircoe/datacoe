@@ -2,6 +2,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <filesystem>
 #include <optional>
 #include <sstream>
@@ -99,6 +100,8 @@ namespace
 //==============================================================================
 //                 PathsTests - save location helper tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(PathsTests, "Save location helper tests");
 
 class PathsTests : public ::testing::Test
 {

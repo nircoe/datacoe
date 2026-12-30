@@ -2,6 +2,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -14,6 +15,8 @@ using namespace test_utils;
 //==============================================================================
 //                  MemoryTests - repeated and large data tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(MemoryTests, "Memory usage tests");
 
 class MemoryTests : public ::testing::Test
 {

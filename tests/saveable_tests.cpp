@@ -2,6 +2,7 @@
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <testcoe.hpp>
 #include <string>
 
 using namespace datacoe;
@@ -10,6 +11,8 @@ using namespace test_utils;
 //==============================================================================
 //                  SaveableTests - saveable concept tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(SaveableTests, "Saveable concept tests");
 
 class SaveableTests : public ::testing::Test
 {

@@ -1,6 +1,7 @@
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <testcoe.hpp>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -39,6 +40,8 @@ namespace
 //==============================================================================
 //                  ExitTests - queued work when the program ends
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(ExitTests, "Queued work at program exit tests");
 
 class ExitTests : public ::testing::Test
 {

@@ -2,6 +2,7 @@
 #include <datacoe/utils/io.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -21,6 +22,8 @@ namespace
 //==============================================================================
 //                   IoTests - internal I/O layer tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(IoTests, "Internal file I/O tests");
 
 class IoTests : public ::testing::Test
 {
