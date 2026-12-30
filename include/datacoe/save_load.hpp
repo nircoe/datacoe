@@ -269,6 +269,15 @@ namespace datacoe
         return internal::load_file<T>(path, &key, "datacoe::load()");
     }
 
+    [[nodiscard]] inline std::expected<void, error> delete_save(const std::filesystem::path &path)
+    {
+        // A save still in the queue would bring the file back
+        wait_for_pending();
+        auto deleted = internal::delete_file(path, "datacoe::delete_save()");
+        if (deleted) logcoe::info(std::format("datacoe::delete_save(): deleted {}", internal::path_text(path)));
+        return deleted;
+    }
+
     template <typename T>
     [[nodiscard]] std::future<std::expected<T, error>> load_async(std::filesystem::path path)
     {

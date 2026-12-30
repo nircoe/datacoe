@@ -27,7 +27,7 @@ jobs:
           - name: "Linux GCC"
             compiler: gcc
             cmake-generator: 'Ninja'
-            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDATACOE_LOGGING=OFF'
+            cmake-options: '-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDATACOE_LOGGING=OFF -DDATACOE_ENCRYPTION=OFF'
 
           # libstdc++'s <expected> is incompatible with Clang, so this job builds with libc++
           - name: "Linux Clang"

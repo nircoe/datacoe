@@ -145,7 +145,8 @@ namespace datacoe
         }
 #endif
 
-        [[nodiscard]] std::expected<std::filesystem::path, error> find_data_directory(std::string_view method)
+        [[nodiscard]] std::expected<std::filesystem::path, error> find_data_directory(
+            [[maybe_unused]] std::string_view method)
         {
 #if defined(_WIN32)
             const auto app_data = env_path(L"APPDATA");
@@ -189,6 +190,8 @@ namespace datacoe
                                                             std::format("{}: could not find the home folder", method)));
 
             return home / ".local/share";
+#elif defined(__EMSCRIPTEN__)
+            return "/datacoe";
 #else
             return std::unexpected(internal::make_error(error_code::unsupported_platform,
                                                         std::format("{}: this platform is not supported", method)));

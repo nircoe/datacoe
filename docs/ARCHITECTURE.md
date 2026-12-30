@@ -20,7 +20,7 @@ A header-only `save`/`load` API on top of a small compiled work queue and I/O la
 └──────────────────┬──────────────────┘
                    │
 ┌──────────────────▼──────────────────┐
-│             save / load             │
+│      save / load / delete_save      │
 │       save_async / load_async       │
 │       (datacoe/save_load.hpp)       │
 └──────────────────┬──────────────────┘
@@ -79,6 +79,13 @@ Rules for your own data:
 - Exceptions from [nlohmann] and from reading or writing the file are caught and returned as an `error`.\
   Running out of memory is not always caught, for example while encrypting or decrypting.
 
+### delete_save (include/datacoe/save_load.hpp)
+
+- `delete_save(path)` deletes one save, encrypted or not.
+- It waits for the queue first, or a queued save would bring the file back.
+- A missing file is `file_not_found`.\
+  A path that is not a regular file is `file_write_failure`.
+
 ### Async calls (include/datacoe/save_load.hpp)
 
 | Function | Returns |
@@ -100,8 +107,8 @@ The whole library uses one error type.\
 
 | Code | Raised by |
 |---|---|
-| `file_not_found` | `load`, no file at the path |
-| `file_read_failure`, `file_write_failure` | the I/O layer |
+| `file_not_found` | `load` and `delete_save`, no file at the path |
+| `file_read_failure`, `file_write_failure` | the I/O layer, including blocked browser storage on the web |
 | `parse_failure` | `load`, the text is not valid JSON |
 | `deserialization_failure` | `load`, the JSON does not convert to `T` |
 | `serialization_failure` | `save`, `T` does not convert to JSON and back |
@@ -132,6 +139,26 @@ Folders made by a save are not flushed, so a power cut can lose the first save i
 
 A symlink pointing at the save file itself is not supported, it becomes a regular file with default permissions.\
 A symlinked directory works.
+
+### Web storage (src/datacoe/utils/web_storage.js)
+
+On the web, files live in memory and datacoe copies its saves to IndexedDB.\
+The link adds this file with `--js-library`.
+
+- Every stored save is written back to memory before `main` runs.
+- `save` and `delete_save` start the browser write and return, without waiting for it to finish.
+- A save writes the temp file and renames it as on other platforms, with no disk flush.
+- Only `save` and `delete_save` change what is stored.\
+  A change made with other file calls is gone after a reload.
+- Each tab has its own copy in memory, the last write to IndexedDB wins.
+- If storage is blocked, or the browser doesn't answer within 10 seconds, nothing is stored on that page.\
+  A storage call that throws later does the same.
+- A stored save that can't be written to memory is blocked on its own and stays stored.
+- The database name (`datacoe`), the store name (`saves`) and the keys (absolute paths) must not change, or players lose
+  their saves.
+
+The link fails with a datacoe message when C++ exceptions are off or with `-sWASMFS`.\
+The exceptions check reads the link settings, so it misses a build where only the compile flags lack the flag.
 
 ### Encryption (include/datacoe/utils/crypto.hpp)
 
@@ -195,6 +222,7 @@ All three return `std::expected<std::filesystem::path, error>` and create nothin
 | Windows | `%APPDATA%\<game>` |
 | macOS | `~/Library/Application Support/<game>` |
 | Linux | `$XDG_DATA_HOME/<game>`, or `~/.local/share/<game>` |
+| Web | `/datacoe/<game>` |
 
 - Lookup order: the environment variable (empty or relative counts as unset), then the OS lookup, then
   `path_resolution_failure`.\
@@ -205,13 +233,14 @@ All three return `std::expected<std::filesystem::path, error>` and create nothin
   Windows reserved names (CON, NUL, COM1 and similar) are rejected on every platform.\
   A bad name returns `invalid_argument`.
 - `resolve_path` rejects an empty, absolute or `..` escaping path with `invalid_argument`.
+- On the web, `executable_directory` and `resolve_path` return `unsupported_platform`.
 - Other platforms return `unsupported_platform`.
 
 Portable mode is saving under `executable_directory()`, datacoe has no switch for it.
 
 ## Data Flow
 
-`save` and `load` wait for the queue, then do the work on the caller.\
+`save`, `load` and `delete_save` wait for the queue, then do the work on the caller.\
 `save_async` and `load_async` queue the same work for the save thread.
 
 ```
@@ -247,13 +276,13 @@ Every `load` returns one complete save, and the last save wins.
   So a `load` after `save_async` sees the new data.
 - The queue has no limit, saving faster than the disk writes keeps a copy of the data for each waiting save.
 - On the web, or if the thread can't start, the work runs on the caller and the future is ready when the call returns.
-- Don't call `save`, `load`, `save_async`, `load_async` or `wait_for_pending` from inside `to_json`, `from_json`,
-  the default constructor or a [logcoe] sink during queued work, it can deadlock.
+- Don't call `save`, `load`, `save_async`, `load_async`, `delete_save` or `wait_for_pending` from inside `to_json`,
+  `from_json`, the default constructor or a [logcoe] sink during queued work, it can deadlock.
 - The save thread has the platform's default stack size, 512 KB on macOS.\
   A struct with a large inline array can overflow it, keep large data in a `std::vector`.
 - Set the locale before any `load_async`.\
   A `setlocale` to a comma decimal point during a load can change the loaded floats without an error.
-- After an async call, a child made by `fork` without `exec` can hang in `save`, `load` and `exit`.
+- After an async call, a child made by `fork` without `exec` can hang in `save`, `load`, `delete_save` and `exit`.
 
 ### Program exit
 
@@ -276,8 +305,8 @@ Call `wait_for_pending()` before `main` returns if you used `save_async` or `loa
 
 On Windows:
 - A save can rename over a file that is being loaded.
-- The rename, the flush's reopen of the temp file and `load` retry on access denied and sharing violation, each up
-  to about 1 second.
+- The rename, the flush's reopen of the temp file, `load` and `delete_save` retry on access denied and sharing
+  violation, each up to about 1 second.
 - A read-only target returns the same error code, so a save to it also stalls for about 1 second.
 
 ## Dependencies

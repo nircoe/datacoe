@@ -40,8 +40,23 @@ cd build
 To run one test file as its own executable, configure with `-DDATACOE_BUILD_INDIVIDUAL_TESTS=ON`, rebuild, then run
 for example `./tests/save_load_tests`.
 
-Tests that need encryption skip themselves when `DATACOE_ENCRYPTION` is OFF.\
-CI only builds with it ON, so check the OFF build locally when you touch `crypto.cpp`.
+Tests that need encryption skip themselves when `DATACOE_ENCRYPTION` is OFF.
+
+### Web Tests
+
+With the Emscripten SDK (7.0.5), Node and Chrome or Chromium (change `google-chrome` to its command):
+
+```bash
+emcmake cmake -B build-web -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS=-fwasm-exceptions -DCMAKE_EXE_LINKER_FLAGS=-fwasm-exceptions \
+    -DDATACOE_BUILD_TESTS=ON -DDATACOE_ENCRYPTION=ON -DDATACOE_LOGGING=ON
+cmake --build build-web
+node tests/web/run.js build-web/tests 120 google-chrome           # the full suite
+node tests/web/run.js build-web/tests 120 google-chrome --reload  # saves across page reloads
+```
+
+Without `Release`, Emscripten prints an extra warning that fails the reload test.\
+The exit tests are not built for the web.
 
 ## Project Structure
 
@@ -52,8 +67,8 @@ datacoe/
 ├── docs/                 # Architecture, contributing and roadmap
 ├── external/             # Vendored Monocypher, don't edit its sources
 ├── include/datacoe/      # Headers (save_load.hpp, saveable.hpp, encryption_key.hpp, utils/)
-├── src/datacoe/utils/    # crypto, error, io, paths, random, task_thread and work_queue .cpp files
-├── tests/                # Test files, helpers in tests/support/, the exit test program in tests/exit/
+├── src/datacoe/utils/    # crypto, error, io, paths, random, task_thread and work_queue .cpp files, web_storage.js
+├── tests/                # Test files, support/ helpers, exit/ test program, web/ runner
 ├── tools/                # keygen.py, prints a random save key
 └── .github/workflows/    # CI configuration
 ```
@@ -61,7 +76,12 @@ datacoe/
 ## Continuous Integration
 
 Every PR is tested on Windows (MSVC and MinGW), Linux (GCC and Clang with libc++) and macOS (Apple Clang).\
-All jobs build with `DATACOE_LOGGING=ON` except Linux GCC, which covers the stubs with it OFF.
+All jobs build with logging and encryption ON, except Linux GCC, which builds both OFF to cover the stubs.
+
+The web workflow (`ci-web.yml`) builds with Emscripten on Linux, Windows and macOS hosts.\
+Linux runs the tests in headless Chrome and checks the link errors, the others only build and link the reload test page.
+
+`retry-macos.yml` reruns a macOS job that never got a runner.
 
 The Linux workflow also has a format check job:
 
@@ -87,8 +107,8 @@ The `Code Coverage` job in `ci-linux.yml` runs on pushes to `main` and on PRs th
 - Keep lines under 120 characters
 - Run `clang-format -i` on the C++ files you changed before pushing
 - Build every error through `internal::make_error` so it is logged once
-- Error messages start with the public function name (`datacoe::save()`, `datacoe::load()`, `datacoe::save_async()`
-  or `datacoe::load_async()`)
+- Error messages start with the public function name (`datacoe::save()`, `datacoe::load()`, `datacoe::delete_save()`,
+  `datacoe::save_async()` or `datacoe::load_async()`)
 
 ### Testing
 - Shared helpers and test-local `saveable` structs live in `tests/support/test_support.hpp`

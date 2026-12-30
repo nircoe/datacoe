@@ -18,6 +18,7 @@ class TaskThreadTests : public ::testing::Test
 {
 };
 
+#ifndef __EMSCRIPTEN__
 //==============================================================================
 //                                    Tasks
 //==============================================================================
@@ -200,6 +201,7 @@ TEST_F(TaskThreadTests, Stop)
         runner.join();
     }
 }
+#endif
 
 //==============================================================================
 //                               Without A Thread
@@ -230,6 +232,7 @@ TEST_F(TaskThreadTests, Inline)
         EXPECT_EQ(order, (std::vector<int>{1, 2}));
     }
 
+#ifndef __EMSCRIPTEN__
     // Test 3: run_pending does nothing while the thread runs
     {
         std::atomic<bool> on_caller = false;
@@ -339,4 +342,5 @@ TEST_F(TaskThreadTests, Inline)
             EXPECT_NE(task_id, waiter_id);
         }
     }
+#endif
 }

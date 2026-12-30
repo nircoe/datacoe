@@ -15,6 +15,7 @@ namespace
 {
     constexpr std::string_view SAVE = "datacoe::save()";
     constexpr std::string_view LOAD = "datacoe::load()";
+    constexpr std::string_view DELETE_SAVE = "datacoe::delete_save()";
 } // namespace
 
 //==============================================================================
@@ -273,6 +274,90 @@ TEST_F(IoTests, WriteFileSizeLimit)
     EXPECT_TRUE(temp_files(path).empty());
 }
 #endif
+
+//==============================================================================
+//                                 delete_file
+//==============================================================================
+
+TEST_F(IoTests, DeleteFile)
+{
+    // Test 1: the file is gone, a second delete doesn't find it
+    {
+        const auto path = m_dir / "save.json";
+        write_text(path, "data");
+
+        const auto result = internal::delete_file(path, DELETE_SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_FALSE(std::filesystem::exists(path));
+
+        expect_error(internal::delete_file(path, DELETE_SAVE), error_code::file_not_found);
+    }
+
+    // Test 2: missing parent directory
+    expect_error(internal::delete_file(m_dir / "missing_dir" / "save.json", DELETE_SAVE), error_code::file_not_found);
+
+    // Test 3: empty path and path without a file name
+    expect_error(internal::delete_file(std::filesystem::path(), DELETE_SAVE), error_code::invalid_argument);
+    expect_error(internal::delete_file(m_dir.path() / ".", DELETE_SAVE), error_code::invalid_argument);
+
+    // Test 4: a directory is left alone, even an empty one
+    {
+        const auto path = m_dir / "folder";
+        std::error_code ec;
+        std::filesystem::create_directory(path, ec);
+        ASSERT_FALSE(ec) << ec.message();
+
+        expect_error(internal::delete_file(path, DELETE_SAVE), error_code::file_write_failure);
+        EXPECT_TRUE(std::filesystem::is_directory(path));
+    }
+
+    // Test 5: an exception is an error and the file stays
+    {
+        const auto path = m_dir / "kept.json";
+        write_text(path, "data");
+
+        const fail_point_guard guard(internal::fail_point::delete_file);
+        expect_error(internal::delete_file(path, DELETE_SAVE), error_code::file_write_failure);
+        EXPECT_EQ(read_text(path), "data");
+    }
+}
+
+TEST_F(IoTests, DeleteFileReadOnlyDirectory)
+{
+    const auto dir = m_dir / "read_only";
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    const auto path = dir / "save.json";
+    write_text(path, "data");
+
+    permission_guard guard(dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+    if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
+    if (std::ofstream(dir / "probe").is_open()) GTEST_SKIP() << "permissions are not enforced";
+
+    expect_error(internal::delete_file(path, DELETE_SAVE), error_code::file_write_failure);
+    EXPECT_EQ(read_text(path), "data");
+}
+
+// The parent has no search permission, so the status check fails
+TEST_F(IoTests, DeleteFileUnsearchableParent)
+{
+    const auto dir = m_dir / "locked_dir";
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    const auto path = dir / "save.dat";
+    write_text(path, "data");
+
+    permission_guard guard(dir, std::filesystem::perms::none);
+    if (guard.error()) GTEST_SKIP() << "could not change permissions: " << guard.error().message();
+    static_cast<void>(std::filesystem::status(path, ec));
+    if (!ec) GTEST_SKIP() << "permissions are not enforced";
+
+    expect_error(internal::delete_file(path, DELETE_SAVE), error_code::file_write_failure);
+}
 
 //==============================================================================
 //                                 Fail points
