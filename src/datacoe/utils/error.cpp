@@ -1,12 +1,8 @@
 #include <datacoe/utils/error.hpp>
-#include <datacoe_config.hpp>
+#include <datacoe/utils/log.hpp>
 #include <format>
 #include <string>
 #include <utility>
-
-#if DATACOE_LOGGING
-    #include <logcoe.hpp>
-#endif
 
 namespace datacoe
 {
@@ -16,9 +12,9 @@ namespace datacoe
         {
             // A missing save is the normal first launch, so it's not logged as an error
             if (code == error_code::file_not_found)
-                logcoe::debug(std::format("{} (can be just a first launch, may not be a real error)", message));
+                log_debug(std::format("{} (can be just a first launch, may not be a real error)", message));
             else
-                logcoe::error(message);
+                log_error(message);
 
             return error{code, std::move(message)};
         }

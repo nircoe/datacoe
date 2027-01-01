@@ -11,8 +11,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iostream>
 #include <iterator>
+#include <sstream>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -46,6 +49,22 @@ namespace test_utils
         }
 
         const std::error_code &error() const noexcept { return m_ec; }
+    };
+
+    class cout_capture
+    {
+        std::ostringstream m_output;
+        std::streambuf *m_old = std::cout.rdbuf(m_output.rdbuf());
+
+    public:
+        cout_capture() = default;
+
+        cout_capture(const cout_capture &) = delete;
+        cout_capture &operator=(const cout_capture &) = delete;
+
+        ~cout_capture() { std::cout.rdbuf(m_old); }
+
+        std::string text() const { return m_output.str(); }
     };
 
     struct player_save

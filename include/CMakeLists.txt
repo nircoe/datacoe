@@ -13,5 +13,4 @@ target_compile_features(datacoe_headers
 target_link_libraries(datacoe_headers
     INTERFACE
         nlohmann_json::nlohmann_json
-        $<$<BOOL:${DATACOE_LOGGING}>:logcoe>
 )

@@ -3,16 +3,12 @@
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <testcoe.hpp>
+#include <expected>
 #include <filesystem>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
-
-#if DATACOE_LOGGING
-    #include <logcoe.hpp>
-#endif
 
 #ifdef _WIN32
     #ifndef NOMINMAX
@@ -246,15 +242,16 @@ TEST_F(PathsTests, XdgDataHomeAndHome)
     // Test 3: a relative XDG_DATA_HOME is logged even when HOME is fine
     {
         const env_guard data_home("XDG_DATA_HOME", "relative/dir");
-        std::ostringstream output;
-        logcoe::initialize(logcoe::LogLevel::WARNING);
-        logcoe::setConsoleOutput(output);
-
-        const auto result = user_data_directory("Snake");
-        logcoe::shutdown();
+        std::expected<std::filesystem::path, error> result;
+        std::string text;
+        {
+            const cout_capture capture;
+            result = user_data_directory("Snake");
+            text = capture.text();
+        }
 
         ASSERT_TRUE(result.has_value()) << result.error().message;
-        EXPECT_NE(output.str().find("XDG_DATA_HOME is not an absolute path"), std::string::npos) << output.str();
+        EXPECT_NE(text.find("XDG_DATA_HOME is not an absolute path"), std::string::npos) << text;
     }
     #endif
 }

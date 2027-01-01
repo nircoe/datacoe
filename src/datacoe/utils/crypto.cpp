@@ -1,4 +1,5 @@
 #include <datacoe/utils/crypto.hpp>
+#include <datacoe/utils/log.hpp>
 #include <datacoe/utils/random.hpp>
 #include <datacoe_config.hpp>
 #include <algorithm>
@@ -8,10 +9,6 @@
 
 #if DATACOE_ENCRYPTION
     #include <monocypher/monocypher.h>
-#endif
-
-#if DATACOE_LOGGING
-    #include <logcoe.hpp>
 #endif
 
 namespace datacoe
@@ -83,7 +80,7 @@ namespace datacoe
             crypto_aead_lock(bytes + HEADER_SIZE, bytes + TAG_OFFSET, key.data(), bytes + NONCE_OFFSET, bytes,
                              NONCE_OFFSET, reinterpret_cast<const std::uint8_t *>(plaintext.data()), plaintext.size());
 
-            logcoe::debug(std::format("{}: encrypted {} bytes", method, plaintext.size()));
+            log_debug(std::format("{}: encrypted {} bytes", method, plaintext.size()));
             return contents;
         }
 
@@ -107,7 +104,7 @@ namespace datacoe
                                    plaintext.size()) != 0)
                 return std::unexpected(decryption_error(method, "wrong key, or the file was changed or damaged"));
 
-            logcoe::debug(std::format("{}: decrypted {} bytes", method, plaintext.size()));
+            log_debug(std::format("{}: decrypted {} bytes", method, plaintext.size()));
             return plaintext;
         }
 #else
