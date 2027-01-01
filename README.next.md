@@ -218,6 +218,7 @@ Two games on the same site that use the same path overwrite each other's saves.
 - Saves are stored in the browser's IndexedDB and loaded before `main`.
 - A successful `save` means the data is in memory and the browser write has started.\
   A later failure shows only in the browser console.
+- Reloading or closing the page right after `save` or `delete_save` can lose that change.
 - Delete saves only with `delete_save`, a file removed with `std::filesystem::remove` is back after a reload.
 - With two open tabs the last save wins, and the other tab sees it only after a reload.
 - `save_async` and `load_async` run on the caller.

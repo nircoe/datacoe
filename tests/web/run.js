@@ -99,7 +99,18 @@ if (previous) post('/page', previous);
 let started;
 const lines = [];
 const print = line => { started ??= performance.now(); lines.push(line); };
-const done = () => { sessionStorage.setItem('result', JSON.stringify({ started, lines })); location.reload(); };
+// Saved before a page's setup replaces it
+const openDatabase = IDBFactory.prototype.open;
+// A reload drops writes that are still running. This empty transaction finishes only after them
+const done = () => {
+  sessionStorage.setItem('result', JSON.stringify({ started, lines }));
+  const request = openDatabase.call(indexedDB, 'datacoe', 1);
+  // For a page that failed before datacoe made the store
+  request.onupgradeneeded = () => request.result.createObjectStore('saves');
+  request.onsuccess = () => {
+    request.result.transaction('saves', 'readwrite').oncomplete = () => location.reload();
+  };
+};
 const fail = error => { print('ERROR ' + error); done(); };
 window.onerror = message => fail(message);
 window.onunhandledrejection = event => fail(event.reason);
