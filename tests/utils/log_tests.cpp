@@ -2,6 +2,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <string>
 
 #if DATACOE_LOGGING
@@ -30,6 +31,8 @@ namespace
 //==============================================================================
 //                                 Log Tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(LogTests, "Log tag and level tests");
 
 class LogTests : public ::testing::Test
 {
