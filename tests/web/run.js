@@ -101,14 +101,23 @@ const lines = [];
 const print = line => { started ??= performance.now(); lines.push(line); };
 // Saved before a page's setup replaces it
 const openDatabase = IDBFactory.prototype.open;
+const store = () => sessionStorage.setItem('result', JSON.stringify({ started, lines }));
 // A reload drops writes that are still running. This empty transaction finishes only after them
 const done = () => {
-  sessionStorage.setItem('result', JSON.stringify({ started, lines }));
+  store();
+  const giveUp = error => {
+    lines.push('ERROR ' + error);
+    store();
+    location.reload();
+  };
   const request = openDatabase.call(indexedDB, 'datacoe', 1);
   // For a page that failed before datacoe made the store
   request.onupgradeneeded = () => request.result.createObjectStore('saves');
+  request.onerror = () => giveUp(request.error);
   request.onsuccess = () => {
-    request.result.transaction('saves', 'readwrite').oncomplete = () => location.reload();
+    const transaction = request.result.transaction('saves', 'readwrite');
+    transaction.onabort = () => giveUp(transaction.error);
+    transaction.oncomplete = () => location.reload();
   };
 };
 const fail = error => { print('ERROR ' + error); done(); };
