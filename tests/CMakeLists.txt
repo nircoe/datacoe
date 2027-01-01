@@ -32,7 +32,6 @@ else()
 endif()
 
 add_executable(datacoe_tests
-    main.cpp
     ${test_files}
 )
 

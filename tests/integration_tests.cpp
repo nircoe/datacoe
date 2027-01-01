@@ -2,6 +2,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <filesystem>
 
 using namespace datacoe;
@@ -30,6 +31,8 @@ namespace
 //==============================================================================
 //                IntegrationTests - save and load workflow tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(IntegrationTests, "Save and load workflow tests");
 
 class IntegrationTests : public ::testing::Test
 {

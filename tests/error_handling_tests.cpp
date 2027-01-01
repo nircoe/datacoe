@@ -2,6 +2,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -52,6 +53,8 @@ namespace
 //==============================================================================
 //                ErrorHandlingTests - failure and recovery tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(ErrorHandlingTests, "Error handling and recovery tests");
 
 class ErrorHandlingTests : public ::testing::Test
 {

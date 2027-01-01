@@ -4,6 +4,7 @@
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <testcoe.hpp>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -185,6 +186,8 @@ namespace
 //==============================================================================
 //                    SaveLoadTests - save and load API tests
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(SaveLoadTests, "Save and load API tests");
 
 class SaveLoadTests : public ::testing::Test
 {

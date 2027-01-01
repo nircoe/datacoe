@@ -2,6 +2,7 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -78,6 +79,8 @@ namespace
 //==============================================================================
 //                  PerformanceTests - save and load benchmarks
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(PerformanceTests, "Performance benchmarks");
 
 class PerformanceTests : public ::testing::Test
 {

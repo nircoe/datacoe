@@ -319,7 +319,7 @@ The others are fetched with `FetchContent` at configure time, from files in `cma
 | [nlohmann/json] | JSON | `cmake/json.cmake` | `v3.12.0` | always |
 | [Monocypher] | encryption | `external/monocypher/` | `4.0.3` | `DATACOE_ENCRYPTION=ON` |
 | [logcoe] | logging | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
-| [testcoe] (and [Google Test]) | tests | `cmake/testcoe.cmake` | `v0.3.0` | `DATACOE_BUILD_TESTS=ON` |
+| [testcoe] (and [Google Test]) | tests | `cmake/testcoe.cmake` | `v0.4.0` | `DATACOE_BUILD_TESTS=ON` |
 
 A dependency is not fetched again if its target already exists (`nlohmann_json::nlohmann_json`, `logcoe`,
 `testcoe`).\

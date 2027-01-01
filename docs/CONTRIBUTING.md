@@ -33,12 +33,14 @@ Both `src` and `tests` build with `-Werror -Wall -Wextra -Wpedantic` (GCC and Cl
 ```bash
 cd build
 ./tests/datacoe_tests                                      # the full suite
+./tests/datacoe_tests --help                               # flags and test suites
+./tests/datacoe_tests --list                               # every test
 ./tests/datacoe_tests --suite=SaveLoadTests                # one suite
 ./tests/datacoe_tests --test=SaveLoadTests.PlainRoundTrip  # one test
 ```
 
 To run one test file as its own executable, configure with `-DDATACOE_BUILD_INDIVIDUAL_TESTS=ON`, rebuild, then run
-for example `./tests/save_load_tests`.
+for example `./tests/save_load_tests`, which takes the same flags.
 
 Tests that need encryption skip themselves when `DATACOE_ENCRYPTION` is OFF.
 
@@ -109,10 +111,12 @@ The `Code Coverage` job in `ci-linux.yml` runs on pushes to `main` and on PRs th
 - Build every error through `internal::make_error` so it is logged once
 - Error messages start with the public function name (`datacoe::save()`, `datacoe::load()`, `datacoe::delete_save()`,
   `datacoe::save_async()` or `datacoe::load_async()`)
+- Pin CI actions to a commit SHA, with the version in a comment
 
 ### Testing
 - Shared helpers and test-local `saveable` structs live in `tests/support/test_support.hpp`
 - Put a test in the file that matches the code it covers (`save_load_tests`, `paths_tests` and so on)
+- Describe a new fixture with `TESTCOE_DESCRIBE_SUITE` in its test file, `--help` shows it
 - To test a failure the OS almost never produces, declare a `fail_point_guard` from
   `tests/support/test_support.hpp` in the test body, for example
   `fail_point_guard guard(datacoe::internal::fail_point::write_file);`

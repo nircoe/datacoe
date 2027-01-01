@@ -1,5 +1,6 @@
 #include <datacoe/utils/task_thread.hpp>
 #include <gtest/gtest.h>
+#include <testcoe.hpp>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -13,6 +14,8 @@ using namespace datacoe::internal;
 //==============================================================================
 //              TaskThreadTests - task queue
 //==============================================================================
+
+TESTCOE_DESCRIBE_SUITE(TaskThreadTests, "Internal task thread tests");
 
 class TaskThreadTests : public ::testing::Test
 {
