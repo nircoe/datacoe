@@ -17,7 +17,8 @@ datacoe is a small save-game library for C++ games.\
 You define a struct, add one macro, and call `save` and `load`, or their async versions:
 
 - The struct is written as JSON with [nlohmann/json](https://github.com/nlohmann/json)
-- A save writes a temp file and renames it over the old one, so a crash or a power cut never destroys the last save
+- A save writes a temp file and renames it over the old one, so a crash or a power cut never destroys the last save\
+  On the web, a power cut can lose the newest saves
 - `save` and `load` wait for the disk and can take several ms, use `save_async` and `load_async` during gameplay
 - Save and load are thread-safe, the last save wins
 - A missing file on load is a normal result, so a first launch is easy to detect
@@ -218,7 +219,8 @@ Two games on the same site that use the same path overwrite each other's saves.
 - Saves are stored in the browser's IndexedDB and loaded before `main`.
 - A successful `save` means the data is in memory and the browser write has started.\
   A later failure shows only in the browser console.
-- Reloading or closing the page right after `save` or `delete_save` can lose that change.
+- Reloading or closing the page right after `save` or `delete_save` rarely loses that change, but it can.
+- A power cut or a system crash can lose the newest saves, the ones before them stay.
 - Delete saves only with `delete_save`, a file removed with `std::filesystem::remove` is back after a reload.
 - With two open tabs the last save wins, and the other tab sees it only after a reload.
 - `save_async` and `load_async` run on the caller.
