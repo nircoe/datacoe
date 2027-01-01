@@ -90,11 +90,14 @@ addToLibrary({
         } catch (error) {
           if (error.errno !== {{{ cDefs.ENOENT }}}) throw error;
         }
-        const transaction = DATACOE.db.transaction('saves', 'readwrite', { durability: 'strict' });
+        // Leaving the page drops writes that aren't done yet, so each one has to finish fast. 'strict' waits for the
+        // disk on every write, and without commit() a write can't finish once the page is gone.
+        const transaction = DATACOE.db.transaction('saves', 'readwrite', { durability: 'relaxed' });
         transaction.onabort = () => console.error(`datacoe: can't store the change to ${key}:`, transaction.error);
         const store = transaction.objectStore('saves');
         if (contents) store.put(contents, key);
         else store.delete(key);
+        transaction.commit();
         return 1;
       } catch (error) {
         console.error(`datacoe: can't store the change to ${key}, nothing more will be stored on this page:`, error);
