@@ -206,7 +206,8 @@ if(EMSCRIPTEN)
 endif()
 ```
 
-Save under `user_data_directory`, with a game name no other game uses:
+`save` and `delete_save` work only under `user_data_directory()` (`/datacoe/`), `load` works on any path.\
+Use a game name no other game uses:
 
 ```cpp
 auto dir = datacoe::user_data_directory("My Unique Game");
@@ -216,7 +217,11 @@ if (!dir)
 auto saved = datacoe::save(*dir / "save.json", data);
 ```
 
-Two games on the same site that use the same path overwrite each other's saves.
+Two games on the same site that use the same path overwrite each other's saves.\
+Any game on the same site can read, change and delete datacoe saves, so don't store secrets or tokens.
+
+Don't ship files under `/datacoe/`, load defaults from another folder.\
+A shipped file with a stored save at the same path can stop the page at start.
 
 - Saves are stored in the browser's IndexedDB and loaded before `main`.
 - A successful `save` means the data is in memory and the browser write has started.\

@@ -62,6 +62,7 @@ Rules for your own data:
 - Number conversion is as lenient as [nlohmann]'s.\
   A hand-edited `12.9` loads as `12`, `true` as `1`, and out-of-range numbers are not rejected.\
   For strict loading, write your own `from_json`.
+- Check a loaded number or enum before using it as an index, the file can hold any value.
 - `std::optional` members don't work with the macro yet, the struct does not compile.
 - To store several types, compose them into one struct (each nested struct needs its own macro call and a default
   constructor) or use one file per concern.
@@ -71,6 +72,12 @@ Rules for your own data:
 - `save` converts its own JSON text back to `T` before writing.\
   NaN and Inf floats dump as `null` and binary values as an object, so such a save would write fine and never load.\
   The check turns that into `serialization_failure` and keeps the last good save.
+- The JSON can be nested up to 100 levels of arrays and objects.\
+  A struct that holds itself (in a `std::vector`) takes 2 levels each time.\
+  Deeper data is `serialization_failure` on `save`, a deeper file is `parse_failure` on `load`.
+- `load` has no size limit, check the size of a save from a stranger before you load it.
+- datacoe uses the path as given.\
+  Check a save name the player typed, `../` in it leaves your save folder.
 - Both take an optional key as the last argument, see
   [Encryption](#encryption-includedatacoeutilscryptohpp).
 - A missing file on `load` is `file_not_found`, the "new game" signal.
@@ -109,13 +116,13 @@ The whole library uses one error type.\
 |---|---|
 | `file_not_found` | `load` and `delete_save`, no file at the path |
 | `file_read_failure`, `file_write_failure` | the I/O layer, including blocked browser storage on the web |
-| `parse_failure` | `load`, the text is not valid JSON |
+| `parse_failure` | `load`, the text is not valid JSON or is nested deeper than 100 levels |
 | `deserialization_failure` | `load`, the JSON does not convert to `T` |
-| `serialization_failure` | `save`, `T` does not convert to JSON and back |
+| `serialization_failure` | `save`, `T` does not convert to JSON and back, or is nested deeper than 100 levels |
 | `encryption_mismatch` | `load`, a key for a file that is not encrypted, or no key for an encrypted one |
 | `encryption_failure` | `save` with a key, the OS gave no random bytes or `DATACOE_ENCRYPTION` is OFF |
 | `decryption_failure` | `load` with a key, see [Encryption](#encryption-includedatacoeutilscryptohpp) |
-| `invalid_argument` | an empty path, no file name, a path outside the executable folder, an all-zero key, a bad game name |
+| `invalid_argument` | an empty path, no file name, a path outside the executable folder, an all-zero key, a bad game name, on the web `save` or `delete_save` outside `/datacoe/` |
 | `path_resolution_failure`, `unsupported_platform` | the save location helpers |
 
 `file_not_found` logs at debug level because a first launch has no save.\
@@ -156,7 +163,11 @@ A symlinked directory works.
 On the web, files live in memory and datacoe copies its saves to IndexedDB.\
 The link adds this file with `--js-library`.
 
-- Every stored save is written back to memory before `main` runs.
+- `save` and `delete_save` return `invalid_argument` for a path outside `/datacoe/`, `load` works on any path.
+- Stored saves are written back to memory before `main` runs.
+- Only a stored key that is a normalized path under `/datacoe/` is restored.\
+  Any other key is logged to the browser console and stays stored.
+- The whole site shares the storage, so any code on it can read and change the saves.
 - `save` and `delete_save` start the browser write and return, without waiting for it to finish.
 - Each change is its own IndexedDB transaction, with `relaxed` durability and a `commit()` right after the change.\
   It usually finishes within a few ms, and leaving the page before that can lose it.

@@ -7,6 +7,9 @@ on:
     types: [ opened, synchronize, reopened, ready_for_review ]
     branches: [ main, refactor/generic_data ]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     name: ${{ matrix.name }}
@@ -38,6 +41,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Install libc++
       if: matrix.compiler == 'clang'
@@ -74,6 +79,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Check formatting
       run: |
@@ -94,6 +101,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Setup ccache
       uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
@@ -168,4 +177,39 @@ jobs:
     - name: Fail below the coverage floor
       if: steps.gcovr.outputs.status != '0'
       run: exit 1
+      shell: bash
+
+  sanitizers:
+    name: Sanitizers
+    runs-on: ubuntu-26.04
+    if: github.event.pull_request.draft == false || github.event_name == 'push'
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Setup ccache
+      uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
+      with:
+        key: ccache-${{ runner.os }}-sanitizers-${{
+          hashFiles('cmake/testcoe.cmake', 'external/monocypher/monocypher.c', 'cmake/logcoe.cmake', 'cmake/json.cmake', 'tests/CMakeLists.txt') }}
+        restore-keys: ccache-${{ runner.os }}-sanitizers
+
+    - name: Configure CMake
+      run: |
+        flags="-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all"
+        cmake -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DDATACOE_ENCRYPTION=ON -DDATACOE_LOGGING=ON -DDATACOE_BUILD_TESTS=ON
+      shell: bash
+
+    - name: Build
+      run: cmake --build build
+      shell: bash
+
+    - name: Run tests
+      working-directory: build
+      run: ./tests/datacoe_tests
       shell: bash
