@@ -21,6 +21,7 @@ namespace
         if (code == datacoe::error_code::file_not_found) return "file_not_found";
         if (code == datacoe::error_code::file_read_failure) return "file_read_failure";
         if (code == datacoe::error_code::file_write_failure) return "file_write_failure";
+        if (code == datacoe::error_code::invalid_argument) return "invalid_argument";
         return "error " + std::to_string(std::to_underlying(code));
     }
 

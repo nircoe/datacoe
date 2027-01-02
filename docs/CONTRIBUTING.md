@@ -91,6 +91,9 @@ The Linux workflow also has a format check job:
 git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run -Werror
 ```
 
+The Linux workflow's `Sanitizers` job runs the tests in a GCC Debug build, with encryption and logging ON.\
+It uses AddressSanitizer, UndefinedBehaviorSanitizer and `float-cast-overflow`, and any finding fails it.
+
 Jobs skip draft PRs.
 
 ## Coverage

@@ -19,5 +19,9 @@ namespace datacoe
                                                             std::string_view method);
         [[nodiscard]] std::expected<void, error> delete_file(const std::filesystem::path &path,
                                                              std::string_view method);
+
+        inline constexpr int MAX_DEPTH = 100;
+
+        [[nodiscard]] bool is_too_deep(std::string_view text);
     } // namespace internal
 } // namespace datacoe

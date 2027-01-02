@@ -38,6 +38,18 @@ var Module = { arguments: ${JSON.stringify(args)}, print, printErr: print, onExi
 setInterval(flush, 500);
 </script><script src="${program}.js"></script>`;
 
+const plantEntries = keys => `await new Promise((resolve, reject) => {
+      const request = indexedDB.open('datacoe', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const transaction = request.result.transaction('saves', 'readwrite');
+        for (const key of ${JSON.stringify(keys)})
+          transaction.objectStore('saves').put(new TextEncoder().encode('{"value":9}'), key);
+        transaction.onabort = () => reject(transaction.error);
+        transaction.oncomplete = () => { request.result.close(); resolve(); };
+      };
+    });`;
+
 const blocked = "datacoe: can't load the saves, nothing will be stored on this page:";
 const blockedCase = (name, open, slow) => [
   { name: `${name}: before`, expect: [`save:${name}:1 -> ok`] },
@@ -46,10 +58,13 @@ const blockedCase = (name, open, slow) => [
     setup: `IDBFactory.prototype.open = ${open};`,
     expect: [blocked, `load:${name} -> file_read_failure`, `save:${name}_new:2 -> file_write_failure`,
       `load:${name}_new -> 2`, `delete:${name} -> file_write_failure`, `save:${name}:3 -> file_write_failure`,
-      `load:${name} -> 3`],
+      `load:${name} -> 3`, 'load:/assets/x -> file_not_found'],
   },
   { name: `${name}: after`, expect: [`load:${name} -> 1`, `load:${name}_new -> file_not_found`] },
 ];
+
+const foreignKeys = [5, '/assets/x', '/datacoe/../escaped', '/datacoe/z/../web_page/aliased'];
+const skipped = foreignKeys.map(key => `datacoe: not restoring ${key}, it is not a datacoe save path`);
 
 // Page loads that share one browser profile. The arguments of the program are the steps in expect.
 const pages = [
@@ -80,21 +95,20 @@ const pages = [
   {
     name: 'entry that fails',
     // A stored file named like the folder of another entry, so that entry can't be written to memory
-    setup: `await new Promise((resolve, reject) => {
-      const request = indexedDB.open('datacoe', 1);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const transaction = request.result.transaction('saves', 'readwrite');
-        transaction.objectStore('saves').put(new Uint8Array(1), '/datacoe/web_page/parent');
-        transaction.onabort = () => reject(transaction.error);
-        transaction.oncomplete = () => { request.result.close(); resolve(); };
-      };
-    });`,
+    setup: plantEntries(['/datacoe/web_page/parent']),
     expect: ["datacoe: can't load /datacoe/web_page/parent/entry, it will not be changed on this page:",
       'load:parent/entry -> file_read_failure', 'delete:parent/entry -> file_write_failure', 'load:other -> 1',
       'delete:parent -> ok', 'save:parent/entry:2 -> file_write_failure', 'load:parent/entry -> 2'],
   },
   { name: 'entry that fails: after', expect: ['load:parent/entry -> 1', 'load:other -> 1'] },
+  { name: 'foreign entries: before', expect: ['save:aliased:1 -> ok'] },
+  {
+    name: 'foreign entries',
+    setup: plantEntries(foreignKeys),
+    expect: [...skipped, 'load:/assets/x -> file_not_found', 'load:/datacoe/../escaped -> file_not_found',
+      'load:aliased -> 1', 'save:/assets/x:2 -> invalid_argument', 'delete:/assets/x -> invalid_argument'],
+  },
+  { name: 'foreign entries: after', expect: [...skipped, 'load:aliased -> 1'] },
 ];
 
 // A page reloads from inside onExit, so its output waits in sessionStorage and the next page sends it

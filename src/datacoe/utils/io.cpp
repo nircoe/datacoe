@@ -8,11 +8,11 @@
 #include <cstdint>
 #include <exception>
 #include <format>
-#include <fstream>
 #include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #if defined(_WIN32)
     #include <chrono>
@@ -24,10 +24,11 @@
         #define WIN32_LEAN_AND_MEAN
     #endif
     #include <windows.h>
-#elif !defined(__EMSCRIPTEN__)
+#else
     #include <fcntl.h>
     #include <unistd.h>
     #include <cerrno>
+    #include <fstream>
 #endif
 
 #if defined(__EMSCRIPTEN__)
@@ -59,6 +60,70 @@ namespace datacoe
                 return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION;
             }
 #endif
+
+            constexpr std::size_t MAX_CHUNK = 1u << 30;
+
+            class new_file
+            {
+#if defined(_WIN32)
+                HANDLE m_file = INVALID_HANDLE_VALUE;
+#else
+                int m_file = -1;
+#endif
+
+                bool close()
+                {
+#if defined(_WIN32)
+                    return m_file == INVALID_HANDLE_VALUE ||
+                           CloseHandle(std::exchange(m_file, INVALID_HANDLE_VALUE)) != 0;
+#else
+                    return m_file == -1 || ::close(std::exchange(m_file, -1)) == 0;
+#endif
+                }
+
+            public:
+                new_file() = default;
+
+                new_file(const new_file &) = delete;
+                new_file &operator=(const new_file &) = delete;
+
+                ~new_file() { close(); }
+
+                [[nodiscard]] bool open(const std::filesystem::path &path)
+                {
+#if defined(_WIN32)
+                    m_file =
+                        CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    return m_file != INVALID_HANDLE_VALUE;
+#else
+                    m_file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+                    return m_file != -1;
+#endif
+                }
+
+                [[nodiscard]] bool write(std::string_view contents)
+                {
+                    bool ok = true;
+                    while (ok && !contents.empty())
+                    {
+                        const auto chunk = std::min(contents.size(), MAX_CHUNK);
+#if defined(_WIN32)
+                        DWORD count = 0;
+                        ok = WriteFile(m_file, contents.data(), static_cast<DWORD>(chunk), &count, nullptr) &&
+                             count != 0;
+                        contents.remove_prefix(count);
+#else
+                        const auto count = ::write(m_file, contents.data(), chunk);
+                        if (count > 0)
+                            contents.remove_prefix(static_cast<std::size_t>(count));
+                        else
+                            ok = count == -1 && errno == EINTR;
+#endif
+                    }
+                    return close() && ok;
+                }
+            };
 
             [[nodiscard]] std::error_code flush_to_disk([[maybe_unused]] const std::filesystem::path &path,
                                                         [[maybe_unused]] std::string_view method)
@@ -106,6 +171,25 @@ namespace datacoe
 #endif
             }
 
+#if defined(__EMSCRIPTEN__)
+            [[nodiscard]] bool is_stored_path(const std::filesystem::path &path)
+            {
+                return std::filesystem::absolute(path).lexically_normal().native().starts_with("/datacoe/");
+            }
+
+            [[nodiscard]] std::expected<void, error> check_stored_path(const std::filesystem::path &path,
+                                                                       std::string_view method)
+            {
+                if (!is_stored_path(path))
+                    return std::unexpected(make_error(
+                        error_code::invalid_argument,
+                        std::format("{}: on the web, saves must be under /datacoe/, use user_data_directory(): {}",
+                                    method, path_text(path))));
+
+                return {};
+            }
+#endif
+
             [[nodiscard]] std::expected<void, error> check_regular_file(const std::filesystem::path &path,
                                                                         const std::filesystem::file_status &status,
                                                                         const std::error_code &ec,
@@ -137,7 +221,8 @@ namespace datacoe
                 std::error_code ec;
                 const auto status = std::filesystem::status(path, ec);
 #if defined(__EMSCRIPTEN__)
-                if (status.type() == std::filesystem::file_type::not_found && !datacoe_web_available(path.c_str()))
+                if (status.type() == std::filesystem::file_type::not_found && is_stored_path(path) &&
+                    !datacoe_web_available(path.c_str()))
                     return std::unexpected(
                         make_error(error_code::file_read_failure,
                                    std::format("{}: browser storage is blocked for {}", method, path_text(path))));
@@ -234,7 +319,7 @@ namespace datacoe
                     {
                         DWORD got = 0;
                         const auto left = contents.size() - done;
-                        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(left, 1u << 30));
+                        const auto chunk = static_cast<DWORD>(std::min(left, MAX_CHUNK));
                         ok = ReadFile(file, contents.data() + done, chunk, &got, nullptr) && got != 0;
                         done += got;
                     }
@@ -431,6 +516,11 @@ namespace datacoe
                         make_error(error_code::invalid_argument,
                                    std::format("{}: path has no file name: {}", method, path_text(path))));
 
+#if defined(__EMSCRIPTEN__)
+                const auto stored = check_stored_path(path, method);
+                if (!stored) return stored;
+
+#endif
                 std::error_code ec;
                 const auto parent = path.parent_path();
                 if (!parent.empty() && !std::filesystem::is_directory(parent, ec))
@@ -445,18 +535,15 @@ namespace datacoe
                 auto tmp = path;
                 tmp += std::format(".{}.datacoe.tmp", temp_token());
 
-                std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
-                if (!file.is_open())
+                new_file file;
+                if (!file.open(tmp))
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not open file: {}", method, path_text(tmp))));
 
                 temp_guard guard{tmp, method};
 
-                file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-                file.close();
-
-                if (file.fail())
+                if (!file.write(contents))
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not write file: {}", method, path_text(tmp))));
@@ -508,6 +595,9 @@ namespace datacoe
                                    std::format("{}: path has no file name: {}", method, path_text(path))));
 
 #if defined(__EMSCRIPTEN__)
+                const auto stored = check_stored_path(path, method);
+                if (!stored) return stored;
+
                 if (!datacoe_web_available(path.c_str()))
                     return std::unexpected(
                         make_error(error_code::file_write_failure,
@@ -554,6 +644,30 @@ namespace datacoe
 
             get_logger().info(std::format("{}: deleted {}", method, path_text(path)));
             return {};
+        }
+
+        bool is_too_deep(std::string_view text)
+        {
+            std::int64_t depth = 0;
+            bool in_string = false;
+
+            for (std::size_t i = 0; i < text.size(); ++i)
+            {
+                const char c = text[i];
+                if (c == '"')
+                    in_string = !in_string;
+                else if (in_string)
+                {
+                    if (c == '\\') ++i;
+                }
+                else if (c == '[' || c == '{')
+                {
+                    if (++depth > MAX_DEPTH) return true;
+                }
+                else if (c == ']' || c == '}')
+                    --depth;
+            }
+            return false;
         }
     } // namespace internal
 } // namespace datacoe
