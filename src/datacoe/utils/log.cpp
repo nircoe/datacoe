@@ -1,4 +1,5 @@
 #include <datacoe/utils/log.hpp>
+#include <datacoe/utils/logger.hpp>
 #include <datacoe_config.hpp>
 #include <utility>
 
@@ -11,18 +12,6 @@ namespace datacoe
 #if DATACOE_LOGGING
     namespace
     {
-        // Never destroyed, saves from global destructors and atexit can still log
-        logcoe::logger &datacoe_logger()
-        {
-            static logcoe::logger &s_logger = *[]()
-            {
-                auto *created = new logcoe::logger{"datacoe"};
-                created->set_log_level(logcoe::log_level::warning);
-                return created;
-            }();
-            return s_logger;
-        }
-
         constexpr logcoe::log_level to_logcoe(log_level level)
         {
             switch (level)
@@ -47,38 +36,20 @@ namespace datacoe
     void set_log_level([[maybe_unused]] log_level level)
     {
 #if DATACOE_LOGGING
-        datacoe_logger().set_log_level(to_logcoe(level));
+        internal::get_logger().set_log_level(to_logcoe(level));
 #endif
     }
 
     namespace internal
     {
-        void log_debug([[maybe_unused]] std::string_view message)
+        void log_debug(std::string_view message)
         {
-#if DATACOE_LOGGING
-            datacoe_logger().debug(message);
-#endif
+            get_logger().debug(message);
         }
 
-        void log_info([[maybe_unused]] std::string_view message)
+        void log_info(std::string_view message)
         {
-#if DATACOE_LOGGING
-            datacoe_logger().info(message);
-#endif
-        }
-
-        void log_warning([[maybe_unused]] std::string_view message)
-        {
-#if DATACOE_LOGGING
-            datacoe_logger().warning(message);
-#endif
-        }
-
-        void log_error([[maybe_unused]] std::string_view message)
-        {
-#if DATACOE_LOGGING
-            datacoe_logger().error(message);
-#endif
+            get_logger().info(message);
         }
     } // namespace internal
 } // namespace datacoe

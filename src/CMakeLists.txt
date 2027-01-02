@@ -9,6 +9,12 @@ add_library(datacoe
     datacoe/utils/work_queue.cpp
 )
 
+# Private headers, such as datacoe/utils/logger.hpp
+target_include_directories(datacoe
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
 target_link_libraries(datacoe
     PRIVATE
         Threads::Threads

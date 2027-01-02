@@ -40,9 +40,10 @@ target_link_libraries(datacoe_tests
     PRIVATE
         datacoe
         testcoe
+        $<$<BOOL:${DATACOE_LOGGING}>:logcoe>
 )
 
-target_include_directories(datacoe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(datacoe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(datacoe_tests PRIVATE DATACOE_TEST_EXE_DIR="$<TARGET_FILE_DIR:datacoe_tests>")
 
 datacoe_enable_strict_warnings(datacoe_tests)
@@ -81,9 +82,10 @@ if(DATACOE_BUILD_INDIVIDUAL_TESTS)
             PRIVATE
                 datacoe
                 testcoe
+                $<$<BOOL:${DATACOE_LOGGING}>:logcoe>
         )
 
-        target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
         target_compile_definitions(${test_name} PRIVATE DATACOE_TEST_EXE_DIR="$<TARGET_FILE_DIR:${test_name}>")
 
         datacoe_enable_strict_warnings(${test_name})

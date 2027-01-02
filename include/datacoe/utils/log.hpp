@@ -19,7 +19,5 @@ namespace datacoe
     {
         void log_debug(std::string_view message);
         void log_info(std::string_view message);
-        void log_warning(std::string_view message);
-        void log_error(std::string_view message);
     } // namespace internal
 } // namespace datacoe

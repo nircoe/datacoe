@@ -69,7 +69,7 @@ datacoe/
 ├── docs/                 # Architecture, contributing and roadmap
 ├── external/             # Vendored Monocypher, don't edit its sources
 ├── include/datacoe/      # Headers (save_load.hpp, saveable.hpp, encryption_key.hpp, utils/)
-├── src/datacoe/utils/    # crypto, error, io, log, paths, random, task_thread and work_queue .cpp files, web_storage.js
+├── src/datacoe/utils/    # crypto, error, io, log, paths, random, task_thread and work_queue .cpp files, the private logger.hpp, web_storage.js
 ├── tests/                # Test files, support/ helpers, exit/ test program, web/ runner
 ├── tools/                # keygen.py, prints a random save key
 └── .github/workflows/    # CI configuration

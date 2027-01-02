@@ -1,4 +1,5 @@
 #include <datacoe/utils/log.hpp>
+#include <datacoe/utils/logger.hpp>
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
@@ -15,10 +16,10 @@ namespace
     [[nodiscard]] std::string log_every_level()
     {
         const cout_capture capture;
-        internal::log_debug("debug line");
-        internal::log_info("info line");
-        internal::log_warning("warning line");
-        internal::log_error("error line");
+        internal::get_logger().debug("debug line");
+        internal::get_logger().info("info line");
+        internal::get_logger().warning("warning line");
+        internal::get_logger().error("error line");
         return capture.text();
     }
 } // namespace

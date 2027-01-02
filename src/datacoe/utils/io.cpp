@@ -1,6 +1,6 @@
 #include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/io.hpp>
-#include <datacoe/utils/log.hpp>
+#include <datacoe/utils/logger.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -97,8 +97,9 @@ namespace datacoe
                 close(file);
     #if defined(__APPLE__)
                 if (full_flush_code != 0)
-                    log_warning(std::format("{}: F_FULLFSYNC failed on {}, used fsync: {}", method, path_text(path),
-                                            std::generic_category().message(full_flush_code)));
+                    get_logger().warning(std::format("{}: F_FULLFSYNC failed on {}, used fsync: {}", method,
+                                                     path_text(path),
+                                                     std::generic_category().message(full_flush_code)));
     #endif
                 return {code, std::generic_category()};
 #endif
@@ -260,7 +261,7 @@ namespace datacoe
                     const auto ec = should_fail(fail_point::flush_folder) ? std::make_error_code(std::errc::io_error)
                                                                           : flush_to_disk(folder, method);
                     if (ec)
-                        log_warning(
+                        get_logger().warning(
                             std::format("{}: could not flush folder {}: {}", method, path_text(folder), ec.message()));
                 }
                 // The change is already in place, so a throw here must not report it as failed
@@ -303,7 +304,7 @@ namespace datacoe
                 else
                     std::filesystem::remove(tmp, ec);
                 if (ec)
-                    log_warning(
+                    get_logger().warning(
                         std::format("{}: could not remove temp file {}: {}", method, path_text(tmp), ec.message()));
             }
 
@@ -455,7 +456,7 @@ namespace datacoe
                         make_error(error_code::file_write_failure,
                                    std::format("{}: could not flush {}: {}", method, path_text(tmp), ec.message())));
 
-                log_debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
+                get_logger().debug(std::format("{}: wrote temp file, replacing {}", method, path_text(path)));
                 replace_file(tmp, path, ec);
                 if (ec)
                     return std::unexpected(
