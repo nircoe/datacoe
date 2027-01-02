@@ -121,6 +121,16 @@ The whole library uses one error type.\
 `file_not_found` logs at debug level because a first launch has no save.\
 Every other error logs at error level.
 
+### Logging (include/datacoe/utils/log.hpp)
+
+With `DATACOE_LOGGING=ON`, datacoe logs through its own [logcoe] logger, tagged `datacoe`, to the console.\
+`save_load.hpp` includes this header.
+
+- `set_log_level` takes `debug`, `info`, `warning`, `error` or `none`, the default is `warning`.
+- With logging OFF, `set_log_level` does nothing.
+- datacoe links [logcoe] privately, so a game that uses [logcoe] links it itself.
+- With `DATACOE_LOGGING=ON`, a [logcoe] you fetch before datacoe must be `v0.2.0`.
+
 ### File I/O (include/datacoe/utils/io.hpp)
 
 This layer lives in `datacoe::internal` and is not public API.
@@ -300,7 +310,6 @@ Call `wait_for_pending()` before `main` returns if you used `save_async` or `loa
 - Stop any thread that saves before the program exits, or it can keep the program open.
 - A crash or a kill loses the queued saves, the last finished save stays whole.
 - Unloading a Windows DLL that used `save_async` or `load_async` is not supported, the save thread stays alive.
-- With [logcoe] `v0.1.1`, saving from a global's destructor can fail after [logcoe]'s statics are gone.
 
 ### Files on disk
 
@@ -323,7 +332,7 @@ The others are fetched with `FetchContent` at configure time, from files in `cma
 |---|---|---|---|---|
 | [nlohmann/json] | JSON | `cmake/json.cmake` | `v3.12.0` | always |
 | [Monocypher] | encryption | `external/monocypher/` | `4.0.3` | `DATACOE_ENCRYPTION=ON` |
-| [logcoe] | logging | `cmake/logcoe.cmake` | `v0.1.1` | `DATACOE_LOGGING=ON` |
+| [logcoe] | logging | `cmake/logcoe.cmake` | `v0.2.0` | `DATACOE_LOGGING=ON` |
 | [testcoe] (and [Google Test]) | tests | `cmake/testcoe.cmake` | `v0.4.0` | `DATACOE_BUILD_TESTS=ON` |
 
 A dependency is not fetched again if its target already exists (`nlohmann_json::nlohmann_json`, `logcoe`,
@@ -332,10 +341,6 @@ To use your own copy of one of these, fetch it before datacoe.
 
 `datacoe_config.hpp`, generated into the build directory, carries the `DATACOE_ENCRYPTION` and
 `DATACOE_LOGGING` macros (`0` or `1`).
-
-If your game uses [logcoe] itself, turn `DATACOE_LOGGING` ON, or the build fails.\
-The `DEBUG` and `ERROR` enumerators in [logcoe] `v0.1.1`
-(and in the stubs) also break the build after `<windows.h>` or with `-DDEBUG`.
 
 [nlohmann]: https://github.com/nlohmann/json
 [Monocypher]: https://github.com/LoupVaillant/Monocypher

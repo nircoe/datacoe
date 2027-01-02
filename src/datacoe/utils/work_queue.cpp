@@ -1,16 +1,12 @@
 #include <datacoe/utils/fail_point.hpp>
+#include <datacoe/utils/logger.hpp>
 #include <datacoe/utils/task_thread.hpp>
 #include <datacoe/utils/work_queue.hpp>
-#include <datacoe_config.hpp>
 #include <cstdlib>
 #include <exception>
 #include <format>
 #include <mutex>
 #include <utility>
-
-#if DATACOE_LOGGING
-    #include <logcoe.hpp>
-#endif
 
 namespace datacoe
 {
@@ -55,8 +51,8 @@ namespace datacoe
                 }
                 catch (const std::exception &e)
                 {
-                    logcoe::warning(
-                        std::format("datacoe: could not start the work thread, working on the caller: {}", e.what()));
+                    get_logger().warning(
+                        std::format("could not start the work thread, working on the caller: {}", e.what()));
                     return;
                 }
 

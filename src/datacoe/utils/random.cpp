@@ -1,8 +1,6 @@
 #include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/random.hpp>
 
-// logcoe has ERROR and DEBUG enumerators that don't compile after the Windows headers,
-// so the project headers stay above this block
 #if defined(_WIN32)
     #ifndef NOMINMAX
         #define NOMINMAX

@@ -1,19 +1,13 @@
 #include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/io.hpp>
+#include <datacoe/utils/logger.hpp>
 #include <datacoe/utils/paths.hpp>
-#include <datacoe_config.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <format>
 #include <string>
 #include <system_error>
 
-#if DATACOE_LOGGING
-    #include <logcoe.hpp>
-#endif
-
-// logcoe has ERROR and DEBUG enumerators that don't compile after the Windows headers,
-// so datacoe_config.hpp and logcoe stay above this block
 #if defined(_WIN32)
     #ifndef NOMINMAX
         #define NOMINMAX
@@ -90,8 +84,8 @@ namespace datacoe
         void warn_if_relative(const std::filesystem::path &value, std::string_view variable, std::string_view method)
         {
             if (!value.empty())
-                logcoe::warning(std::format("{}: {} is not an absolute path, ignoring it: {}", method, variable,
-                                            internal::path_text(value)));
+                internal::get_logger().warning(std::format("{}: {} is not an absolute path, ignoring it: {}", method,
+                                                           variable, internal::path_text(value)));
         }
 #endif
 
@@ -238,7 +232,8 @@ namespace datacoe
                                          std::format("{}: could not find the executable: {}", method, ec.message())));
     #endif
             auto directory = executable.parent_path();
-            logcoe::debug(std::format("{}: executable directory is {}", method, internal::path_text(directory)));
+            internal::get_logger().debug(
+                std::format("{}: executable directory is {}", method, internal::path_text(directory)));
             return directory;
 #else
             return std::unexpected(internal::make_error(error_code::unsupported_platform,
@@ -258,7 +253,8 @@ namespace datacoe
         if (!base) return std::unexpected(base.error());
 
         auto directory = *base / game_name;
-        logcoe::debug(std::format("{}: user data directory is {}", NAME, internal::path_text(directory)));
+        internal::get_logger().debug(
+            std::format("{}: user data directory is {}", NAME, internal::path_text(directory)));
         return directory;
     }
 

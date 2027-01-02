@@ -15,16 +15,11 @@
 #include <iterator>
 #include <limits>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <vector>
-
-#if DATACOE_LOGGING
-    #include <logcoe.hpp>
-#endif
 
 using namespace datacoe;
 using namespace test_utils;
@@ -663,15 +658,16 @@ TEST_F(SaveLoadTests, UnloadableValueIsRejected)
 // A failed folder flush and the macOS fsync fallback only warn, so the save result can't show them
 TEST_F(SaveLoadTests, SaveLogsNoWarnings)
 {
-    std::ostringstream output;
-    logcoe::initialize(logcoe::LogLevel::WARNING);
-    logcoe::setConsoleOutput(output);
-
-    const auto saved = save(m_dir / "save.json", player_save{"quiet", 1, {}});
-    logcoe::shutdown();
+    std::expected<void, error> saved;
+    std::string text;
+    {
+        const cout_capture capture;
+        saved = save(m_dir / "save.json", player_save{"quiet", 1, {}});
+        text = capture.text();
+    }
 
     ASSERT_TRUE(saved.has_value()) << saved.error().message;
-    EXPECT_EQ(output.str(), "");
+    EXPECT_EQ(text, "");
 }
 #endif
 
@@ -928,20 +924,18 @@ TEST_F(SaveLoadTests, AsyncWithoutThread)
 #if DATACOE_LOGGING && !defined(__EMSCRIPTEN__)
 TEST_F(SaveLoadTests, FailedThreadStartLogsWarning)
 {
-    std::ostringstream output;
     internal::stop_work_thread();
-    logcoe::initialize(logcoe::LogLevel::WARNING);
-    logcoe::setConsoleOutput(output);
+    std::string text;
 
     // Test 1: every failed call warns, not only the first
     {
+        const cout_capture capture;
         const fail_point_guard guard(internal::fail_point::thread_start);
         for (int i = 0; i < 2; ++i)
             EXPECT_TRUE(save_async(m_dir / "save.json", player_save{}).get().has_value());
+        text = capture.text();
     }
-    logcoe::shutdown();
 
-    const auto text = output.str();
     const std::string warning = "could not start the work thread";
     const auto first = text.find(warning);
     ASSERT_NE(first, std::string::npos);

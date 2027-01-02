@@ -156,10 +156,12 @@ set(DATACOE_LOGGING ON)
   It also needs a C compiler.\
   With it OFF, `save` with a key returns `encryption_failure`.
 - `DATACOE_LOGGING` (default `OFF`): logs through [logcoe](https://github.com/nircoe/logcoe).\
+  Warnings and errors print to the console as `[datacoe]` lines, no setup needed.\
+  `datacoe::set_log_level` changes the level, `datacoe::log_level::none` silences them.\
   With it OFF, nothing is logged.\
-  Your game calls `logcoe::initialize()`, datacoe never does.\
-  If your game uses [logcoe](https://github.com/nircoe/logcoe) itself, turn it ON, see
-  [Architecture](docs/ARCHITECTURE.md).
+  On the web, browser storage errors print to the browser console with any of these settings.\
+  A game that uses [logcoe](https://github.com/nircoe/logcoe) itself links it too, see
+  [Architecture](docs/ARCHITECTURE.md#logging-includedatacoeutilsloghpp).
 
 ### Encrypted saves
 

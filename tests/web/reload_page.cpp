@@ -1,5 +1,6 @@
 #include <datacoe/save_load.hpp>
 #include <datacoe/utils/error.hpp>
+#include <datacoe/utils/log.hpp>
 #include <datacoe/utils/paths.hpp>
 #include <cstddef>
 #include <filesystem>
@@ -71,6 +72,8 @@ namespace
 
 int main(int argc, char **argv)
 {
+    datacoe::set_log_level(datacoe::log_level::none);
+
     const auto directory = datacoe::user_data_directory("web_page");
     if (!directory)
     {

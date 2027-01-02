@@ -22,7 +22,7 @@ CMake options:
 | Option | Default | Effect |
 |---|---|---|
 | `DATACOE_ENCRYPTION` | `OFF` | Builds and links [Monocypher]. OFF makes `encrypt` and `decrypt` failing stubs |
-| `DATACOE_LOGGING` | `OFF` | Fetches and links [logcoe]. OFF gives no-op `logcoe` stubs from `datacoe_config.hpp` |
+| `DATACOE_LOGGING` | `OFF` | Fetches and links [logcoe]. OFF logs nothing |
 | `DATACOE_BUILD_TESTS` | `OFF` | Fetches [testcoe] (which pulls in [Google Test]) and builds `tests/` |
 | `DATACOE_BUILD_INDIVIDUAL_TESTS` | `OFF` | With `DATACOE_BUILD_TESTS=ON`, also builds one executable per test file |
 
@@ -69,7 +69,7 @@ datacoe/
 ├── docs/                 # Architecture, contributing and roadmap
 ├── external/             # Vendored Monocypher, don't edit its sources
 ├── include/datacoe/      # Headers (save_load.hpp, saveable.hpp, encryption_key.hpp, utils/)
-├── src/datacoe/utils/    # crypto, error, io, paths, random, task_thread and work_queue .cpp files, web_storage.js
+├── src/datacoe/utils/    # crypto, error, io, log, paths, random, task_thread and work_queue .cpp files, the private logger.hpp, web_storage.js
 ├── tests/                # Test files, support/ helpers, exit/ test program, web/ runner
 ├── tools/                # keygen.py, prints a random save key
 └── .github/workflows/    # CI configuration
@@ -78,7 +78,7 @@ datacoe/
 ## Continuous Integration
 
 Every PR is tested on Windows (MSVC and MinGW), Linux (GCC and Clang with libc++) and macOS (Apple Clang).\
-All jobs build with logging and encryption ON, except Linux GCC, which builds both OFF to cover the stubs.
+All jobs build with logging and encryption ON, except Linux GCC, which builds with both OFF.
 
 The web workflow (`ci-web.yml`) builds with Emscripten on Linux, Windows and macOS hosts.\
 Linux runs the tests in headless Chrome and checks the link errors, the others only build and link the reload test page.
