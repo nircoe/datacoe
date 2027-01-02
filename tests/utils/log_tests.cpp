@@ -21,11 +21,6 @@ namespace
         internal::log_error("error line");
         return capture.text();
     }
-
-    bool contains(const std::string &text, const std::string &part)
-    {
-        return text.find(part) != std::string::npos;
-    }
 } // namespace
 
 //==============================================================================
@@ -51,15 +46,15 @@ TEST_F(LogTests, DefaultLevel)
 
     // Test 1: warnings and errors show under the datacoe tag
     {
-        EXPECT_TRUE(contains(text, "[datacoe]")) << text;
-        EXPECT_TRUE(contains(text, "warning line")) << text;
-        EXPECT_TRUE(contains(text, "error line")) << text;
+        EXPECT_TRUE(text.contains("[datacoe]")) << text;
+        EXPECT_TRUE(text.contains("warning line")) << text;
+        EXPECT_TRUE(text.contains("error line")) << text;
     }
 
     // Test 2: info and debug are hidden
     {
-        EXPECT_FALSE(contains(text, "info line")) << text;
-        EXPECT_FALSE(contains(text, "debug line")) << text;
+        EXPECT_FALSE(text.contains("info line")) << text;
+        EXPECT_FALSE(text.contains("debug line")) << text;
     }
 }
 
@@ -74,8 +69,8 @@ TEST_F(LogTests, SetLogLevel)
         set_log_level(log_level::info);
         const auto text = log_every_level();
 
-        EXPECT_TRUE(contains(text, "info line")) << text;
-        EXPECT_FALSE(contains(text, "debug line")) << text;
+        EXPECT_TRUE(text.contains("info line")) << text;
+        EXPECT_FALSE(text.contains("debug line")) << text;
     }
 
     // Test 2: debug shows debug lines
@@ -83,7 +78,7 @@ TEST_F(LogTests, SetLogLevel)
         set_log_level(log_level::debug);
         const auto text = log_every_level();
 
-        EXPECT_TRUE(contains(text, "debug line")) << text;
+        EXPECT_TRUE(text.contains("debug line")) << text;
     }
 
     // Test 3: error hides warnings
@@ -91,8 +86,8 @@ TEST_F(LogTests, SetLogLevel)
         set_log_level(log_level::error);
         const auto text = log_every_level();
 
-        EXPECT_FALSE(contains(text, "warning line")) << text;
-        EXPECT_TRUE(contains(text, "error line")) << text;
+        EXPECT_FALSE(text.contains("warning line")) << text;
+        EXPECT_TRUE(text.contains("error line")) << text;
     }
 
     // Test 4: none hides errors

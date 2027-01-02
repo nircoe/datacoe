@@ -7,7 +7,6 @@
 #include <datacoe/utils/io.hpp>
 #include <datacoe/utils/log.hpp>
 #include <datacoe/utils/work_queue.hpp>
-#include <datacoe_config.hpp>
 #include <nlohmann/json.hpp>
 #include <exception>
 #include <expected>
