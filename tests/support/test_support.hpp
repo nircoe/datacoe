@@ -155,8 +155,12 @@ namespace test_utils
         temp_dir()
         {
             const auto *info = ::testing::UnitTest::GetInstance()->current_test_info();
-            m_path = std::filesystem::temp_directory_path() /
-                     std::format("datacoe_tests_{}_{}_{}", process_id(), info->test_suite_name(), info->name());
+#ifdef __EMSCRIPTEN__
+            const std::filesystem::path root = "/datacoe";
+#else
+            const auto root = std::filesystem::temp_directory_path();
+#endif
+            m_path = root / std::format("datacoe_tests_{}_{}_{}", process_id(), info->test_suite_name(), info->name());
 
             std::error_code ec;
             std::filesystem::remove_all(m_path, ec);

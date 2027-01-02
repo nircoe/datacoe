@@ -1,9 +1,12 @@
 #include <datacoe/utils/error.hpp>
+#include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/io.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
 #include <testcoe.hpp>
+#include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -17,6 +20,27 @@ namespace
     constexpr std::string_view SAVE = "datacoe::save()";
     constexpr std::string_view LOAD = "datacoe::load()";
     constexpr std::string_view DELETE_SAVE = "datacoe::delete_save()";
+
+    [[nodiscard]] std::filesystem::path next_temp_file(const std::filesystem::path &path)
+    {
+        {
+            const fail_point_guard flush_guard(internal::fail_point::flush_file);
+            const fail_point_guard remove_guard(internal::fail_point::remove_temp);
+            expect_error(internal::write_file(path, "probe", SAVE), error_code::file_write_failure);
+        }
+
+        const auto found = temp_files(path);
+        if (found.size() != 1) return {};
+        std::error_code ec;
+        std::filesystem::remove(found.front(), ec);
+
+        constexpr std::size_t RANDOM_SIZE = 8;
+        const auto token = found.front().filename().string().substr(path.filename().string().size() + 1);
+        const auto counter = std::stoull(token.substr(RANDOM_SIZE));
+        auto next = path;
+        next += std::format(".{}{}.datacoe.tmp", token.substr(0, RANDOM_SIZE), counter + 1);
+        return next;
+    }
 } // namespace
 
 //==============================================================================
@@ -263,8 +287,66 @@ TEST_F(IoTests, WriteFileUnreadableDirectory)
     EXPECT_TRUE(temp_files(path).empty());
 }
 
+TEST_F(IoTests, WriteFileExistingTempName)
+{
+    // Test 1: a file with the temp name is left alone, and the save after it works
+    {
+        const auto path = m_dir / "planted.json";
+        const auto planted = next_temp_file(path);
+        ASSERT_FALSE(planted.empty());
+        write_text(planted, "planted");
+
+        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_EQ(read_text(planted), "planted");
+
+        const auto result = internal::write_file(path, "new", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_EQ(read_text(path), "new");
+        EXPECT_EQ(read_text(planted), "planted");
+    }
+
 #ifndef _WIN32
-// The write goes past the file size limit, so closing the temp file fails
+    // Test 2: a symlink with the temp name is not followed
+    {
+        const auto path = m_dir / "linked.json";
+        const auto victim = m_dir / "victim.txt";
+        write_text(victim, "victim");
+        const auto planted = next_temp_file(path);
+        ASSERT_FALSE(planted.empty());
+        std::error_code ec;
+        std::filesystem::create_symlink(victim, planted, ec);
+        ASSERT_FALSE(ec) << ec.message();
+
+        expect_error(internal::write_file(path, "new", SAVE), error_code::file_write_failure);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_EQ(read_text(victim), "victim");
+        EXPECT_TRUE(std::filesystem::is_symlink(planted));
+
+        const auto result = internal::write_file(path, "new", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_EQ(read_text(path), "new");
+        EXPECT_EQ(read_text(victim), "victim");
+    }
+#endif
+}
+
+#ifndef _WIN32
+TEST_F(IoTests, WriteFilePermissions)
+{
+    // Test 1: a new save has the permissions of any other new file
+    {
+        const auto path = m_dir / "save.json";
+        const auto reference = m_dir / "reference.json";
+        write_text(reference, "data");
+
+        const auto result = internal::write_file(path, "data", SAVE);
+        ASSERT_TRUE(result.has_value()) << result.error().message;
+        EXPECT_EQ(std::filesystem::status(path).permissions(), std::filesystem::status(reference).permissions());
+    }
+}
+
+// The write goes past the file size limit, so writing the temp file fails
 TEST_F(IoTests, WriteFileSizeLimit)
 {
     file_size_limit_guard guard(1024);
@@ -360,6 +442,37 @@ TEST_F(IoTests, DeleteFileUnsearchableParent)
     if (!ec) GTEST_SKIP() << "permissions are not enforced";
 
     expect_error(internal::delete_file(path, DELETE_SAVE), error_code::file_write_failure);
+}
+
+//==============================================================================
+//                                 is_too_deep
+//==============================================================================
+
+TEST_F(IoTests, IsTooDeep)
+{
+    // Test 1: the limit itself is allowed, for arrays and objects
+    {
+        EXPECT_FALSE(internal::is_too_deep(std::string(100, '[')));
+        EXPECT_TRUE(internal::is_too_deep(std::string(101, '[')));
+        EXPECT_FALSE(internal::is_too_deep(std::string(100, '{')));
+        EXPECT_TRUE(internal::is_too_deep(std::string(101, '{')));
+    }
+
+    // Test 2: closed levels don't count
+    {
+        std::string text;
+        for (int i = 0; i < 101; ++i)
+            text += "[]{}";
+        EXPECT_FALSE(internal::is_too_deep(text));
+    }
+
+    // Test 3: brackets in strings don't count, also after an escaped quote
+    {
+        const std::string brackets(101, '[');
+        EXPECT_FALSE(internal::is_too_deep("\"" + brackets + "\""));
+        EXPECT_FALSE(internal::is_too_deep("\"\\\"" + brackets + "\""));
+        EXPECT_TRUE(internal::is_too_deep("\"\\\\\"" + brackets));
+    }
 }
 
 //==============================================================================

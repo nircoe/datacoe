@@ -64,6 +64,10 @@ addToLibrary({
     },
 
     loadFile(path, contents) {
+      if (!(typeof path === 'string' && PATH_FS.resolve(path) === path && path.startsWith('/datacoe/'))) {
+        console.error(`datacoe: not restoring ${path}, it is not a datacoe save path`);
+        return;
+      }
       try {
         FS.mkdirTree(PATH.dirname(path));
         FS.writeFile(path, contents, { canOwn: true });

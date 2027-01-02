@@ -8,6 +8,7 @@
 #include <datacoe/utils/log.hpp>
 #include <datacoe/utils/work_queue.hpp>
 #include <nlohmann/json.hpp>
+#include <cstddef>
 #include <exception>
 #include <expected>
 #include <filesystem>
@@ -31,6 +32,17 @@ namespace datacoe
                                        "to_json/from_json, add DATACOE_SAVEABLE(T, members...) right after the struct");
         }
 
+        [[nodiscard]] inline std::string_view short_text(std::string_view text)
+        {
+            constexpr std::size_t MAX_SIZE = 200;
+            if (text.size() <= MAX_SIZE) return text;
+
+            std::size_t size = MAX_SIZE;
+            while (size > 0 && (static_cast<unsigned char>(text[size]) & 0xC0) == 0x80)
+                --size;
+            return text.substr(0, size);
+        }
+
         // A null key means a plain save.
         // The body sits in an if constexpr so a type that isn't saveable only shows the static_assert message,
         // without the template error wall from nlohmann. The else branch is never reached.
@@ -50,6 +62,11 @@ namespace datacoe
                     const nlohmann::json j = data;
                     text = j.dump();
 
+                    if (is_too_deep(text))
+                        return std::unexpected(
+                            make_error(error_code::serialization_failure,
+                                       std::format("{}: the data is nested deeper than {} levels", method, MAX_DEPTH)));
+
                     // NaN and Inf are dumped as null and binary values as an object. Such a save would write fine
                     // but never load, and it would replace the last good one. The in-memory value still converts
                     // back, so the check has to go through the dumped text.
@@ -57,8 +74,8 @@ namespace datacoe
                 }
                 catch (const std::exception &e)
                 {
-                    return std::unexpected(
-                        make_error(error_code::serialization_failure, std::format("{}: {}", method, e.what())));
+                    return std::unexpected(make_error(error_code::serialization_failure,
+                                                      std::format("{}: {}", method, short_text(e.what()))));
                 }
 
                 if (key)
@@ -108,6 +125,11 @@ namespace datacoe
                             method)));
                 }
 
+                if (is_too_deep(*contents))
+                    return std::unexpected(
+                        make_error(error_code::parse_failure,
+                                   std::format("{}: the data is nested deeper than {} levels", method, MAX_DEPTH)));
+
                 nlohmann::json j;
                 try
                 {
@@ -116,7 +138,7 @@ namespace datacoe
                 catch (const std::exception &e)
                 {
                     return std::unexpected(
-                        make_error(error_code::parse_failure, std::format("{}: {}", method, e.what())));
+                        make_error(error_code::parse_failure, std::format("{}: {}", method, short_text(e.what()))));
                 }
 
                 std::optional<T> value;
@@ -126,8 +148,8 @@ namespace datacoe
                 }
                 catch (const std::exception &e)
                 {
-                    return std::unexpected(
-                        make_error(error_code::deserialization_failure, std::format("{}: {}", method, e.what())));
+                    return std::unexpected(make_error(error_code::deserialization_failure,
+                                                      std::format("{}: {}", method, short_text(e.what()))));
                 }
 
                 return std::move(*value);

@@ -2,10 +2,14 @@
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <testcoe.hpp>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -29,6 +33,27 @@ namespace
         ASSERT_TRUE(saved.has_value()) << saved.error().message;
         expect_loads(path, fresh, encrypt);
     }
+
+    std::string g_error_text;
+
+    struct error_text_save
+    {
+        int value = 0;
+    };
+
+    void to_json(nlohmann::json &, const error_text_save &)
+    {
+        throw std::runtime_error(g_error_text);
+    }
+
+    void from_json(const nlohmann::json &, error_text_save &)
+    {
+        throw std::runtime_error(g_error_text);
+    }
+
+    constexpr std::string_view SAVE_PREFIX = "datacoe::save(): ";
+    constexpr std::string_view LOAD_PREFIX = "datacoe::load(): ";
+    constexpr std::size_t MAX_TEXT = 200;
 
     // Puts write permission back, a failing ASSERT must not leave a read-only file for remove_all
     class write_permission_guard
@@ -102,6 +127,66 @@ TEST_F(ErrorHandlingTests, CorruptEncryptedFiles)
 
         expect_error(load<player_save>(path, TEST_KEY), error_code::decryption_failure);
         expect_resave_recovers(path, true);
+    }
+}
+
+//==============================================================================
+//                                 Error Text
+//==============================================================================
+
+TEST_F(ErrorHandlingTests, LongErrorText)
+{
+    const auto path = m_dir / "save.json";
+
+    // Test 1: a huge string with no end
+    {
+        write_text(path, "\"" + std::string(100 * 1024, 'x'));
+
+        const auto result = load<player_save>(path);
+
+        ASSERT_NO_FATAL_FAILURE(expect_error(result, error_code::parse_failure));
+        EXPECT_EQ(result.error().message.size(), LOAD_PREFIX.size() + MAX_TEXT);
+    }
+
+    write_text(path, "{}");
+
+    // Test 2: long text from to_json and from_json
+    {
+        g_error_text = std::string(MAX_TEXT, 'a') + "b";
+
+        const auto saved = save(path, error_text_save{});
+        ASSERT_NO_FATAL_FAILURE(expect_error(saved, error_code::serialization_failure));
+        EXPECT_EQ(saved.error().message, std::string(SAVE_PREFIX) + std::string(MAX_TEXT, 'a'));
+
+        const auto loaded = load<error_text_save>(path);
+        ASSERT_NO_FATAL_FAILURE(expect_error(loaded, error_code::deserialization_failure));
+        EXPECT_EQ(loaded.error().message, std::string(LOAD_PREFIX) + std::string(MAX_TEXT, 'a'));
+    }
+
+    // Test 3: text that fits stays whole
+    {
+        g_error_text = std::string(MAX_TEXT, 'a');
+
+        const auto saved = save(path, error_text_save{});
+        ASSERT_NO_FATAL_FAILURE(expect_error(saved, error_code::serialization_failure));
+        EXPECT_EQ(saved.error().message, std::string(SAVE_PREFIX) + g_error_text);
+    }
+
+    // Test 4: the cut never splits a UTF-8 character, wherever the limit falls in it
+    for (std::size_t offset = 0; offset < 4; ++offset)
+    {
+        SCOPED_TRACE(offset);
+        g_error_text = std::string(offset, 'a');
+        for (std::size_t i = 0; i < MAX_TEXT; ++i)
+            g_error_text += "\xf0\x9f\x8e\xae";
+
+        const auto saved = save(path, error_text_save{});
+        ASSERT_NO_FATAL_FAILURE(expect_error(saved, error_code::serialization_failure));
+
+        const auto &message = saved.error().message;
+        EXPECT_NO_THROW(static_cast<void>(nlohmann::json(message).dump()));
+        EXPECT_LE(message.size(), SAVE_PREFIX.size() + MAX_TEXT);
+        EXPECT_GT(message.size(), SAVE_PREFIX.size() + MAX_TEXT - 4);
     }
 }
 

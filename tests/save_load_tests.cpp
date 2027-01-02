@@ -1,4 +1,5 @@
 #include <datacoe/save_load.hpp>
+#include <datacoe/utils/crypto.hpp>
 #include <datacoe/utils/work_queue.hpp>
 #include <datacoe_config.hpp>
 #include <support/test_support.hpp>
@@ -8,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -34,6 +36,26 @@ namespace
     static_assert(can_save_with<encryption_key>);
     static_assert(!can_save_with<bool>);
 
+    struct json_save
+    {
+        nlohmann::json value;
+    };
+
+    void to_json(nlohmann::json &j, const json_save &data)
+    {
+        j = data.value;
+    }
+
+    void from_json(const nlohmann::json &j, json_save &data)
+    {
+        data.value = j;
+    }
+
+    std::string nested_text(std::size_t depth)
+    {
+        return std::string(depth, '[') + std::string(depth, ']');
+    }
+
     void expect_round_trip(const std::filesystem::path &path, const player_save &data, bool encrypt = false)
     {
         const auto saved = encrypt ? save(path, data, TEST_KEY) : save(path, data);
@@ -49,6 +71,48 @@ namespace
         const auto loaded = encrypt ? load<player_save>(path, TEST_KEY) : load<player_save>(path);
         ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
         EXPECT_EQ(*loaded, expected);
+    }
+
+    void expect_nesting_limit(const std::filesystem::path &path, bool encrypt)
+    {
+        const auto save_text = [&](const std::string &text)
+        {
+            const json_save data{nlohmann::json::parse(text)};
+            return encrypt ? save(path, data, TEST_KEY) : save(path, data);
+        };
+        const auto load_text = [&] { return encrypt ? load<json_save>(path, TEST_KEY) : load<json_save>(path); };
+        const auto write_raw = [&](const std::string &text)
+        {
+            if (!encrypt) return write_text(path, text);
+
+            const auto encrypted = internal::encrypt(text, TEST_KEY, "test");
+            ASSERT_TRUE(encrypted.has_value()) << encrypted.error().message;
+            write_text(path, *encrypted);
+        };
+        const auto expect_loads_limit = [&]
+        {
+            const auto loaded = load_text();
+            ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+            EXPECT_EQ(loaded->value.dump(), nested_text(100));
+        };
+
+        const auto saved = save_text(nested_text(100));
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+        expect_loads_limit();
+
+        const auto too_deep = save_text(nested_text(101));
+        ASSERT_NO_FATAL_FAILURE(expect_error(too_deep, error_code::serialization_failure));
+        EXPECT_EQ(too_deep.error().message, "datacoe::save(): the data is nested deeper than 100 levels");
+        expect_loads_limit();
+        EXPECT_TRUE(temp_files(path).empty());
+
+        write_raw(nested_text(100));
+        expect_loads_limit();
+
+        write_raw(nested_text(101));
+        const auto loaded = load_text();
+        ASSERT_NO_FATAL_FAILURE(expect_error(loaded, error_code::parse_failure));
+        EXPECT_EQ(loaded.error().message, "datacoe::load(): the data is nested deeper than 100 levels");
     }
 
 #ifndef __EMSCRIPTEN__
@@ -649,6 +713,83 @@ TEST_F(SaveLoadTests, UnloadableValueIsRejected)
         EXPECT_TRUE(temp_files(path).empty());
     }
 }
+
+//==============================================================================
+//                                Nesting Limit
+//==============================================================================
+
+TEST_F(SaveLoadTests, NestingLimit)
+{
+    // Test 1: 100 levels save and load, 101 fail and the old save stays
+    expect_nesting_limit(m_dir / "nested.json", false);
+
+    // Test 2: the same for an encrypted save
+    if constexpr (DATACOE_ENCRYPTION) expect_nesting_limit(m_dir / "nested.sav", true);
+
+    // Test 3: brackets in a string don't count, also around escaped quotes and backslashes
+    {
+        const std::string brackets(101, '[');
+        expect_round_trip(m_dir / "brackets.json",
+                          player_save{brackets + "\"" + brackets + "\\\"" + brackets + "\\", 1, {}});
+    }
+
+    // Test 4: many objects next to each other are not nested
+    {
+        const auto path = m_dir / "siblings.json";
+        const json_save data{nlohmann::json(std::vector<nlohmann::json>(500, nlohmann::json::object()))};
+
+        const auto saved = save(path, data);
+        ASSERT_TRUE(saved.has_value()) << saved.error().message;
+
+        const auto loaded = load<json_save>(path);
+        ASSERT_TRUE(loaded.has_value()) << loaded.error().message;
+        EXPECT_EQ(loaded->value, data.value);
+    }
+}
+
+#ifdef __EMSCRIPTEN__
+//==============================================================================
+//                                Web Save Paths
+//==============================================================================
+
+TEST_F(SaveLoadTests, WebSavePaths)
+{
+    // Test 1: save and delete_save outside /datacoe/ fail and create nothing
+    for (const std::filesystem::path path : {"/outside/save.json", "/datacoe/../outside/save.json",
+                                             "/datacoe_other/save.json", "outside/save.json", "/datacoe/../x"})
+    {
+        SCOPED_TRACE(path.string());
+
+        const auto saved = save(path, player_save{});
+        ASSERT_NO_FATAL_FAILURE(expect_error(saved, error_code::invalid_argument));
+        EXPECT_TRUE(saved.error().message.starts_with("datacoe::save()"));
+        EXPECT_TRUE(saved.error().message.contains("use user_data_directory()"));
+
+        const auto deleted = delete_save(path);
+        ASSERT_NO_FATAL_FAILURE(expect_error(deleted, error_code::invalid_argument));
+        EXPECT_TRUE(deleted.error().message.starts_with("datacoe::delete_save()"));
+        EXPECT_TRUE(deleted.error().message.contains("use user_data_directory()"));
+
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_FALSE(std::filesystem::exists("/outside"));
+        EXPECT_FALSE(std::filesystem::exists("/datacoe_other"));
+    }
+
+    // Test 2: load works outside, and delete_save leaves the file there
+    {
+        const auto path = std::filesystem::temp_directory_path() / "outside.json";
+        write_text(path, GOLDEN_PLAIN_JSON);
+
+        expect_loads(path, player_save{"golden", 7, {}});
+        expect_error(delete_save(path), error_code::invalid_argument);
+        EXPECT_TRUE(std::filesystem::exists(path));
+
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        expect_error(load<player_save>(path), error_code::file_not_found);
+    }
+}
+#endif
 
 #if DATACOE_LOGGING
 //==============================================================================
