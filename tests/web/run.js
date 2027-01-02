@@ -63,6 +63,12 @@ const pages = [
   { name: 'delete then save: after', expect: ['load:replaced -> 2'] },
   { name: 'delete', expect: ['delete:replaced -> ok'] },
   { name: 'delete: after', expect: ['load:replaced -> file_not_found'] },
+  {
+    name: 'quick changes', leaveAtOnce: true,
+    expect: ['save:quick_deleted:1 -> ok', ...Array.from({ length: 10 }, (_, i) => `save:quick:${i + 1} -> ok`),
+      'delete:quick_deleted -> ok'],
+  },
+  { name: 'quick changes: after', expect: ['load:quick -> 10', 'load:quick_deleted -> file_not_found'] },
   ...blockedCase('open_throws', `() => { throw new Error('blocked'); }`),
   ...blockedCase('open_fails', `() => {
     const request = { error: new Error('blocked') };
@@ -92,7 +98,7 @@ const pages = [
 ];
 
 // A page reloads from inside onExit, so its output waits in sessionStorage and the next page sends it
-const reloadPage = ({ setup = '', expect }) => `<!doctype html><body><script type="module">
+const reloadPage = ({ setup = '', leaveAtOnce = false, expect }) => `<!doctype html><body><script type="module">
 ${post}
 const previous = sessionStorage.getItem('result');
 if (previous) post('/page', previous);
@@ -105,6 +111,7 @@ const store = () => sessionStorage.setItem('result', JSON.stringify({ started, l
 // A reload drops writes that are still running. This empty transaction finishes only after them
 const done = () => {
   store();
+  if (${leaveAtOnce}) return location.reload();
   const giveUp = error => {
     lines.push('ERROR ' + error);
     store();

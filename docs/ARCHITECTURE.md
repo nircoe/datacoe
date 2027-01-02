@@ -128,6 +128,7 @@ This layer lives in `datacoe::internal` and is not public API.
 `save` writes a temp file next to the target, flushes it to disk and renames it over the target.\
 Only the rename replaces the old save, so a crash, a power cut or a write error never destroys it.\
 A power cut leaves the old save or the new one, never a partial file.\
+On the web it can lose more than one save, see [Web storage](#web-storage-srcdatacoeutilsweb_storagejs).\
 A failed save removes its temp file.
 
 The file is flushed with `fsync` on Linux, `F_FULLFSYNC` on macOS and `FlushFileBuffers` on Windows.\
@@ -147,6 +148,10 @@ The link adds this file with `--js-library`.
 
 - Every stored save is written back to memory before `main` runs.
 - `save` and `delete_save` start the browser write and return, without waiting for it to finish.
+- Each change is its own IndexedDB transaction, with `relaxed` durability and a `commit()` right after the change.\
+  It usually finishes within a few ms, and leaving the page before that can lose it.
+- `relaxed` doesn't wait for the disk, so a power cut or a system crash can lose the newest saves.\
+  A stored save is never partial.
 - A save writes the temp file and renames it as on other platforms, with no disk flush.
 - Only `save` and `delete_save` change what is stored.\
   A change made with other file calls is gone after a reload.
