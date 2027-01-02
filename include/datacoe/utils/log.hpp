@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string_view>
-
 namespace datacoe
 {
     enum class log_level
@@ -14,10 +12,4 @@ namespace datacoe
     };
 
     void set_log_level(log_level level);
-
-    namespace internal
-    {
-        void log_debug(std::string_view message);
-        void log_info(std::string_view message);
-    } // namespace internal
 } // namespace datacoe

@@ -44,8 +44,6 @@ namespace datacoe
 
             if constexpr (saveable<T>)
             {
-                log_debug(std::format("{}: saving to {}", method, path_text(path)));
-
                 std::string text;
                 try
                 {
@@ -73,8 +71,6 @@ namespace datacoe
                 auto written = write_file(path, text, method);
                 if (!written) return std::unexpected(written.error());
 
-                log_info(std::format("{}: saved {} ({} bytes, encrypted {})", method, path_text(path), text.size(),
-                                     key ? "yes" : "no"));
                 return {};
             }
             else
@@ -93,12 +89,9 @@ namespace datacoe
 
             if constexpr (saveable<T>)
             {
-                log_debug(std::format("{}: loading from {}", method, path_text(path)));
-
                 auto contents = read_file(path, method);
                 if (!contents) return std::unexpected(contents.error());
 
-                const auto bytes = contents->size();
                 if (key)
                 {
                     auto plain = decrypt(*contents, *key, method);
@@ -137,8 +130,6 @@ namespace datacoe
                         make_error(error_code::deserialization_failure, std::format("{}: {}", method, e.what())));
                 }
 
-                log_info(std::format("{}: loaded {} ({} bytes, encrypted {})", method, path_text(path), bytes,
-                                     key ? "yes" : "no"));
                 return std::move(*value);
             }
             else
@@ -269,9 +260,7 @@ namespace datacoe
     {
         // A save still in the queue would bring the file back
         wait_for_pending();
-        auto deleted = internal::delete_file(path, "datacoe::delete_save()");
-        if (deleted) internal::log_info(std::format("datacoe::delete_save(): deleted {}", internal::path_text(path)));
-        return deleted;
+        return internal::delete_file(path, "datacoe::delete_save()");
     }
 
     template <typename T>

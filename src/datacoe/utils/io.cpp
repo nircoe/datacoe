@@ -1,3 +1,4 @@
+#include <datacoe/utils/crypto.hpp>
 #include <datacoe/utils/fail_point.hpp>
 #include <datacoe/utils/io.hpp>
 #include <datacoe/utils/logger.hpp>
@@ -158,6 +159,31 @@ namespace datacoe
                                    std::format("{}: could not open file: {}", method, path_text(path))));
 
                 return file;
+            }
+
+            [[nodiscard]] std::expected<std::string, error> read_stream(const std::filesystem::path &path,
+                                                                        std::string_view method)
+            {
+                auto file = open_for_read(path, method);
+                if (!file) return std::unexpected(file.error());
+
+                file->seekg(0, std::ios::end);
+                const auto end = file->tellg();
+                file->seekg(0);
+                if (!*file || end < 0)
+                    return std::unexpected(
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not read file: {}", method, path_text(path))));
+
+                const auto size = static_cast<std::streamsize>(end);
+                std::string contents(static_cast<std::size_t>(size), '\0');
+                file->read(contents.data(), size);
+                if (file->gcount() != size)
+                    return std::unexpected(
+                        make_error(error_code::file_read_failure,
+                                   std::format("{}: could not read file: {}", method, path_text(path))));
+
+                return contents;
             }
 #else
             // std::ifstream opens without FILE_SHARE_DELETE, and Windows can't rename over a file that is
@@ -337,8 +363,7 @@ namespace datacoe
             }
         } // namespace
 
-        // u8string() can throw on MSVC for a path with broken UTF-16, and save and load log the path
-        // outside of any try
+        // u8string() can throw on MSVC for a path with broken UTF-16, and logging a path must not fail a save or load
         std::string path_text(const std::filesystem::path &path)
         {
             try
@@ -364,31 +389,17 @@ namespace datacoe
         {
             try
             {
+                get_logger().debug(std::format("{}: loading from {}", method, path_text(path)));
                 throw_if_failing(fail_point::read_file);
 #if defined(_WIN32)
-                return read_shared(path, method);
+                auto contents = read_shared(path, method);
 #else
-                auto file = open_for_read(path, method);
-                if (!file) return std::unexpected(file.error());
-
-                file->seekg(0, std::ios::end);
-                const auto end = file->tellg();
-                file->seekg(0);
-                if (!*file || end < 0)
-                    return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: could not read file: {}", method, path_text(path))));
-
-                const auto size = static_cast<std::streamsize>(end);
-                std::string contents(static_cast<std::size_t>(size), '\0');
-                file->read(contents.data(), size);
-                if (file->gcount() != size)
-                    return std::unexpected(
-                        make_error(error_code::file_read_failure,
-                                   std::format("{}: could not read file: {}", method, path_text(path))));
-
-                return contents;
+                auto contents = read_stream(path, method);
 #endif
+                if (contents)
+                    get_logger().info(std::format("{}: loaded {} ({} bytes, encrypted {})", method, path_text(path),
+                                                  contents->size(), is_encrypted(*contents) ? "yes" : "no"));
+                return contents;
             }
             catch (const std::exception &e)
             {
@@ -413,6 +424,7 @@ namespace datacoe
         {
             try
             {
+                get_logger().debug(std::format("{}: saving to {}", method, path_text(path)));
                 throw_if_failing(fail_point::write_file);
                 if (!has_file_name(path))
                     return std::unexpected(
@@ -473,13 +485,16 @@ namespace datacoe
                         error_code::file_write_failure,
                         std::format("{}: browser storage is blocked, {} is only in memory", method, path_text(path))));
 #endif
-                return {};
             }
             catch (const std::exception &e)
             {
                 return std::unexpected(
                     make_error(error_code::file_write_failure, std::format("{}: {}", method, e.what())));
             }
+
+            get_logger().info(std::format("{}: saved {} ({} bytes, encrypted {})", method, path_text(path),
+                                          contents.size(), is_encrypted(contents) ? "yes" : "no"));
+            return {};
         }
 
         std::expected<void, error> delete_file(const std::filesystem::path &path, std::string_view method)
@@ -530,13 +545,15 @@ namespace datacoe
                         error_code::file_write_failure,
                         std::format("{}: browser storage is blocked, {} is still stored", method, path_text(path))));
 #endif
-                return {};
             }
             catch (const std::exception &e)
             {
                 return std::unexpected(
                     make_error(error_code::file_write_failure, std::format("{}: {}", method, e.what())));
             }
+
+            get_logger().info(std::format("{}: deleted {}", method, path_text(path)));
+            return {};
         }
     } // namespace internal
 } // namespace datacoe

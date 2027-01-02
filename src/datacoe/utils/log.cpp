@@ -39,17 +39,4 @@ namespace datacoe
         internal::get_logger().set_log_level(to_logcoe(level));
 #endif
     }
-
-    namespace internal
-    {
-        void log_debug(std::string_view message)
-        {
-            get_logger().debug(message);
-        }
-
-        void log_info(std::string_view message)
-        {
-            get_logger().info(message);
-        }
-    } // namespace internal
 } // namespace datacoe
